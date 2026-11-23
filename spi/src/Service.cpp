@@ -585,7 +585,7 @@ void Service::set_last_error(const std::string& error)
     m_commonRuntime->set_last_error(error);
 }
 
-const std::string& Service::get_last_error() const
+std::string Service::get_last_error() const
 {
     return m_commonRuntime->get_last_error();
 }

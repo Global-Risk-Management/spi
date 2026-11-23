@@ -316,6 +316,12 @@ ExcelService::writeXllSourceFile(const std::string& dirname) const
         ostr << ");\n\n";
     }
 
+    if (m_options.threadSafe)
+    {
+        ostr << "    /* functions registered from here on are thread-safe */\n"
+             << "    " << xlServiceName << "->SetThreadSafe(true);\n\n";
+    }
+
     for (size_t i = 0; i < m_service->modules.size(); ++i)
     {
         const spdoc::ModuleConstSP& module = m_service->modules[i];

@@ -159,6 +159,39 @@ private:
     PyGILState_STATE gstate;
 };
 
+/**
+ * Class which releases the interpreter lock and takes it back when you go out
+ * of scope, so that other Python threads run while C++ code that needs no
+ * Python objects is busy. Code inside that needs Python again takes the lock
+ * with PyInterpreterLock.
+ */
+class SPI_PY_IMPORT PyInterpreterUnlock
+{
+public:
+    PyInterpreterUnlock();
+    ~PyInterpreterUnlock();
+
+    PyInterpreterUnlock(const PyInterpreterUnlock&) = delete;
+    PyInterpreterUnlock& operator=(const PyInterpreterUnlock&) = delete;
+
+private:
+    PyThreadState* state;
+};
+
+struct FunctionCaller;
+class InputValues;
+class InputContext;
+
+/**
+ * CallInContext with the interpreter lock released during the call; generated
+ * by sppy --releaseGIL. The inputs have already been converted from Python,
+ * and the caller converts the output once the lock is back.
+ */
+Value SPI_PY_IMPORT pyCallWithoutGIL(
+    const FunctionCaller* func,
+    const InputValues& inputValues,
+    const InputContext* inputContext);
+
 void SPI_PY_IMPORT pyGetCaller(
     std::string* filename,
     int* lineno);

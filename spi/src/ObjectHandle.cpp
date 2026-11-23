@@ -38,6 +38,7 @@
 #include "StringUtil.hpp"
 
 #include <map>
+#include <mutex>
 
 SPI_BEGIN_NAMESPACE
 
@@ -140,6 +141,10 @@ namespace
 
 static std::map<std::string, ObjectCount> INDEX_STRING_OBJECT;
 
+// Guards INDEX_STRING_OBJECT: Excel calls thread-safe functions from several
+// threads at once during a multithreaded recalculation.
+static std::mutex INDEX_STRING_OBJECT_LOCK;
+
 /*
 ***************************************************************************
 * Converts an object into a string object handle.
@@ -154,6 +159,11 @@ std::string ObjectHandleSave (
         return "NULL";
 
     StringHandle stringHandle(baseName, 0);
+
+    // Declared before the lock, so that a replaced object is destroyed
+    // after the lock has been released.
+    ObjectConstSP previous;
+    std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
 
     std::map<std::string,ObjectCount>::iterator iter =
         INDEX_STRING_OBJECT.find(baseName);
@@ -170,6 +180,7 @@ std::string ObjectHandleSave (
     {
         /* we have already seen an object with this name */
         /* overwriting object will delete the previous object */
+        previous = iter->second.object;
         iter->second.object = object;
         if (iter->second.count > 0)
             ++(iter->second.count);
@@ -190,6 +201,7 @@ ObjectConstSP ObjectHandleFind(
     /* this constructor will fail if the handle is not in the correct format */
     StringHandle stringHandle (handle);
 
+    std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
     std::map<std::string,ObjectCount>::const_iterator iter =
         INDEX_STRING_OBJECT.find(stringHandle.baseName);
 
@@ -209,13 +221,18 @@ ObjectConstSP ObjectHandleFind(
 
 int ObjectHandleFreeAll()
 {
-    int count = (int)INDEX_STRING_OBJECT.size();
-    INDEX_STRING_OBJECT.clear();
-    return count;
+    // Swapped out under the lock, destroyed after it.
+    std::map<std::string, ObjectCount> freed;
+    {
+        std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
+        freed.swap(INDEX_STRING_OBJECT);
+    }
+    return (int)freed.size();
 }
 
 int ObjectHandleCount(const std::string& className)
 {
+    std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
     if (className.empty())
         return (int)INDEX_STRING_OBJECT.size();
 
@@ -238,6 +255,8 @@ void ObjectHandleFree(const std::string& handle)
     /* this constructor will fail if the handle is not in the correct format */
     StringHandle stringHandle (handle);
 
+    ObjectConstSP freed; // destroyed after the lock is released
+    std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
     std::map<std::string,ObjectCount>::iterator iter =
         INDEX_STRING_OBJECT.find(stringHandle.baseName);
 
@@ -245,6 +264,7 @@ void ObjectHandleFree(const std::string& handle)
         throw RuntimeError("Object handle '%s' cannot be found",
                            stringHandle.baseName.c_str());
 
+    freed = iter->second.object;
     INDEX_STRING_OBJECT.erase(iter);
 }
 
@@ -263,6 +283,7 @@ std::vector<std::string> ObjectHandleList(
     const std::string& className)
 {
     std::vector<std::string> handles;
+    std::lock_guard<std::mutex> guard(INDEX_STRING_OBJECT_LOCK);
     if (baseName.empty())
     {
         // just iterate the entire map

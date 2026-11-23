@@ -48,6 +48,7 @@ struct Options
         helpFuncList(false),
         keywords(false),
         fastCall(false),
+        releaseGIL(false),
         license(),
         writeBackup(false),
         textFormat(false),
@@ -64,6 +65,7 @@ struct Options
     bool helpFuncList;
     bool keywords;
     bool fastCall;
+    bool releaseGIL;
     std::string license;
     bool writeBackup;
     bool textFormat;

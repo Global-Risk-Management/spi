@@ -117,6 +117,7 @@ SPI_UTIL_END_NAMESPACE
 
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -130,7 +131,12 @@ namespace {
 
     static ClockEvents g_clockEvents;
 
-    static ClockFunction* g_parent = nullptr;
+    // The innermost timed function, per thread: nesting is per thread.
+    thread_local ClockFunction* g_parent = nullptr;
+
+    // Guards the shared ClockEvents while profiling; with calls on several
+    // threads the attribution of unallocated time is approximate.
+    std::mutex g_clockEventsLock;
 
 } // end of anonymous namespace
 
@@ -378,6 +384,7 @@ ClockFunction::ClockFunction(const char* func, ClockEvents* events)
 
     if (m_events->m_started)
     {
+        std::lock_guard<std::mutex> guard(g_clockEventsLock);
         double time = m_events->m_clock.Time();
         double unallocated = time - m_events->m_time;
 
@@ -409,6 +416,7 @@ void ClockFunction::shutdown()
     {
         if (m_events->m_started)
         {
+            std::lock_guard<std::mutex> guard(g_clockEventsLock);
             double elapsedTime = m_events->Log(m_func, m_extraTime, m_recursive);
             m_events->m_unallocatedTime = m_unallocatedTime;
             g_parent = m_parent;

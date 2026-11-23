@@ -470,6 +470,13 @@ std::string xlCellName()
     XLOPER12 xCaller;
     XLOPER12 xSheet;
     XLOPER12 xAddress;
+    // Local arguments rather than the framework's TempNum12: its scratch
+    // memory is shared, and this runs on every call, possibly from several
+    // calculation threads at once.
+    XLOPER12 xRow;
+    XLOPER12 xColumn;
+    XLOPER12 xAbsNum;
+    xRow.xltype = xColumn.xltype = xAbsNum.xltype = xltypeNum;
 
     bool freeCaller = false;
     bool freeSheet = false;
@@ -492,12 +499,10 @@ std::string xlCellName()
     }
     freeSheet = true;
 
-    if (Excel12f(xlfAddress,
-        &xAddress,
-        3,
-        TempNum12(xCaller.val.sref.ref.rwFirst + 1),
-        TempNum12(xCaller.val.sref.ref.colFirst + 1),
-        TempNum12(4)) != xlretSuccess ||
+    xRow.val.num = xCaller.val.sref.ref.rwFirst + 1;
+    xColumn.val.num = xCaller.val.sref.ref.colFirst + 1;
+    xAbsNum.val.num = 4; // relative reference
+    if (Excel12(xlfAddress, &xAddress, 3, &xRow, &xColumn, &xAbsNum) != xlretSuccess ||
         !(xAddress.xltype & xltypeStr))
     {
         goto done; /* failure */

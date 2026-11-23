@@ -192,6 +192,9 @@ int main(int argc, char* argv[])
         { "attributeFuncs", "", "If defined, then each readable attribute and property of a class gets an Excel\n"
             "function of its own, Class.attribute(handle), giving what object_get gives for it - an attribute\n"
             "with the name of one of the class's methods doesn't.\n"},
+        { "threadSafe", "", "Register the library's functions as thread-safe, so that Excel can call them\n"
+            "from several threads during a multithreaded recalculation. The wrapped library must be\n"
+            "thread-safe. The standard functions (logging, timing, object functions) are not affected.\n"},
         { "parent", "", "This option is deprecated and ignored", true },
         { "errIsNA", "", "Use this option to set error results as #N/A as opposed to the default which is #NUM!\n" },
         { "xlTargetVersion", "", "Defines which version of Excel we are targetting. By default 12.\n"
@@ -286,6 +289,10 @@ int main(int argc, char* argv[])
             else if (opt == "--noPrefixObjectFuncs")
             {
                 options.noPrefixObjectFuncs = true;
+            }
+            else if (opt == "--threadSafe")
+            {
+                options.threadSafe = true;
             }
             else if (opt == "--attributeFuncs")
             {

@@ -140,6 +140,8 @@ int main(int argc, char* argv[])
             "context since there are so many standard Python methods of gathering this information"},
         { "fastCall", "", "An attempt to use a faster method of calling functions - didn't seem to make any difference.\n"
             "hence we don't particularly recommend using this option since we haven't tested it fully."},
+        { "releaseGIL", "", "Release the Python global interpreter lock while the wrapped C++ code runs, so that\n"
+            "Python threads can call the library in parallel. The wrapped library must be thread-safe."},
         { "textFormat", "", "Not sure what this means"},
         { "backup", "", "Creates a backup file (original name with .bak appended) whenever a file is changed."},
         { "noGeneratedCodeNotice", "", "Do not print the generated code notice at the top of each file in the generated code\n"
@@ -217,6 +219,10 @@ int main(int argc, char* argv[])
             else if (opt == "--fastCall")
             {
                 options.fastCall = true;
+            }
+            else if (opt == "--releaseGIL")
+            {
+                options.releaseGIL = true;
             }
             else if (opt == "--license")
             {

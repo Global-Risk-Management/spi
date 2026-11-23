@@ -52,7 +52,9 @@ XLOPER* xloperInputError()
 
 XLOPER* xloperError(int errorCode)
 {
-    static XLOPER xlo;
+    // Per thread: thread-safe functions run on several calculation threads,
+    // and Excel reads the result after the function has returned.
+    static thread_local XLOPER xlo;
 
     xlo.xltype  = xltypeErr;
     xlo.val.err = errorCode;
@@ -87,7 +89,9 @@ XLOPER12* xloper12InputError()
 
 XLOPER12* xloper12Error(int errorCode)
 {
-    static XLOPER12 xlo;
+    // Per thread: thread-safe functions run on several calculation threads,
+    // and Excel reads the result after the function has returned.
+    static thread_local XLOPER12 xlo;
 
     xlo.xltype = xltypeErr;
     xlo.val.err = errorCode;

@@ -36,6 +36,8 @@
 #include "xlValue.hpp"
 
 #include <time.h>
+#include <atomic>
+#include <mutex>
 
 #include <spi/StringUtil.hpp>
 #include <spi/RuntimeError.hpp>
@@ -61,8 +63,10 @@ std::string PrefixUpper(const std::string& name, const char* sep)
 }
 
 bool g_errorPopups = false;
-bool g_timing = false;
+std::atomic<bool> g_timing{false};
 std::map<std::string, ExcelTimings> g_timings;
+// Guards g_timings, written by functions running on calculation threads.
+std::mutex g_timingsLock;
 
 } // end of anonymous namespace
 
@@ -85,7 +89,9 @@ ExcelService::ExcelService(
     m_optionalBaseName(optionalBaseName),
     m_errNA(errNA),
     m_nsUpperCase(nsUpperCase),
-    m_functionPrefix()
+    m_functionPrefix(),
+    m_threadSafe(false),
+    m_mainThreadId(GetCurrentThreadId())
 {
     // m_service->set_startup_directory(m_dirname);
     m_service->implement_read_cache(true);
@@ -870,6 +876,9 @@ void ExcelService::RegisterFunction(
         if (volatileInExcel)
             argTypes += "!";
 
+        if (m_threadSafe)
+            argTypes += "$";
+
         xInputs.push_back(TempString12(xllName));
         xInputs.push_back(TempString12(cFuncName));
         xInputs.push_back(TempString12(argTypes));
@@ -985,6 +994,8 @@ void ExcelService::UnregisterAllFunctions()
 
 namespace
 {
+    // Pop-ups are shown only on the thread that loaded the XLL (Excel's main
+    // thread), never on a calculation thread.
     void ErrorHandlerHelper(
         const char* err,
         const spi::ServiceSP& svc,
@@ -992,6 +1003,7 @@ namespace
     {
         // static time_t timeOfLastError = 0;
         static std::string lastCellName;
+        static std::mutex lastCellNameLock;
 
         std::string cellName = xlCellName();
 
@@ -1012,7 +1024,14 @@ namespace
         //
         // 1. not called from Visual Basic (cellName != "None")
         // 2. the user recalcs the offending cell
-        if (errorPopups && cellName != "None" && cellName == lastCellName)
+        bool sameCell;
+        {
+            std::lock_guard<std::mutex> guard(lastCellNameLock);
+            sameCell = cellName == lastCellName;
+            lastCellName = cellName;
+        }
+
+        if (errorPopups && cellName != "None" && sameCell)
         {
             // we definitely don't want error pop-ups while we are in
             // the function wizard - that way lies madness
@@ -1022,8 +1041,6 @@ namespace
                 ::MessageBox(NULL, err, title.c_str(), MB_SETFOREGROUND);
             }
         }
-
-        lastCellName = cellName;
     }
 }
 
@@ -1033,7 +1050,8 @@ namespace
  */
 XLOPER* ExcelService::ErrorHandler(const char* err)
 {
-    ErrorHandlerHelper(err, m_service, errorPopups());
+    ErrorHandlerHelper(err, m_service,
+        errorPopups() && GetCurrentThreadId() == m_mainThreadId);
 
     XLOPER* xlo = NEW(XLOPER);
 
@@ -1054,7 +1072,8 @@ XLOPER* ExcelService::ErrorHandler(const char* err)
 
 XLOPER12* ExcelService::ErrorHandler12(const char* err)
 {
-    ErrorHandlerHelper(err, m_service, errorPopups());
+    ErrorHandlerHelper(err, m_service,
+        errorPopups() && GetCurrentThreadId() == m_mainThreadId);
 
     XLOPER12* xlo = NEW(XLOPER12);
 
@@ -1300,6 +1319,7 @@ XLOPER12* ExcelService::ClearTimings()
     try
     {
         xlo = xloper12FromBool(true);
+        std::lock_guard<std::mutex> guard(g_timingsLock);
         g_timings.clear();
     }
     catch (ExcelInputError&)
@@ -1321,6 +1341,7 @@ XLOPER12* ExcelService::GetTimings()
     try
     {
         // returns array with four columns: name, numCalls, numFailures, totalTime
+        std::lock_guard<std::mutex> guard(g_timingsLock);
         if (g_timings.size() == 0)
             throw spi::RuntimeError("No functions have been timed");
 
@@ -2077,9 +2098,15 @@ bool ExcelService::isTiming() const
     return g_timing;
 }
 
+void ExcelService::SetThreadSafe(bool threadSafe)
+{
+    m_threadSafe = threadSafe;
+}
+
 void ExcelService::addTiming(const std::string& name, bool failed, double time)
 {
     std::string fullName = m_functionPrefix + name;
+    std::lock_guard<std::mutex> guard(g_timingsLock);
     ExcelTimings& timings = g_timings[fullName];
     timings.numCalls += 1;
     if (failed)

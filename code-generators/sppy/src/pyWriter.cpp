@@ -857,8 +857,9 @@ void PythonModule::implementFunction(
 
     ostr << ");\n";
 
-    ostr << "        spi::Value output = spi::CallInContext(func, iv,"
-         << " get_input_context());\n";
+    ostr << "        spi::Value output = spi::"
+         << (service->options.releaseGIL ? "pyCallWithoutGIL" : "CallInContext")
+         << "(func, iv, get_input_context());\n";
 
     if (func->outputs.size() > 0)
     {
@@ -1357,8 +1358,9 @@ void PythonModule::implementClass(
 
         ostr << ", self);\n";
 
-        ostr << "        spi::Value output = spi::CallInContext(func, iv, "
-             << "get_input_context());\n";
+        ostr << "        spi::Value output = spi::"
+             << (service->options.releaseGIL ? "pyCallWithoutGIL" : "CallInContext")
+             << "(func, iv, get_input_context());\n";
 
         if (method->function->outputs.size() > 0)
         {

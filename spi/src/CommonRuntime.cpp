@@ -52,7 +52,9 @@
 SPI_BEGIN_NAMESPACE
 
 namespace {
-    int g_log_level = 0;
+    // Nesting depth of logged calls, per thread: calls on different threads
+    // nest independently.
+    thread_local int g_log_level = 0;
 }
 
 int IncrementLogLevel()
@@ -130,14 +132,16 @@ ObjectConstSP CommonRuntime::object_from_read_cache(
     const std::string & filename,
     double timestamp)
 {
-    ReadCache::const_iterator iter = m_readCache.find(filename);
+    ObjectConstSP stale; // destroyed after the lock is released
+    std::lock_guard<std::mutex> guard(m_lock);
+    ReadCache::iterator iter = m_readCache.find(filename);
 
     if (iter != m_readCache.end())
     {
         if (timestamp == iter->second.second)
             return iter->second.first;
-        else
-            m_readCache.erase(filename);
+        stale = iter->second.first;
+        m_readCache.erase(iter);
     }
 
     return ObjectConstSP();
@@ -148,13 +152,19 @@ void CommonRuntime::object_to_read_cache(
     const std::string & filename,
     double timestamp)
 {
-    m_readCache[filename] = ReadCacheEntry(obj, timestamp);
+    ReadCacheEntry previous; // destroyed after the lock is released
+    std::lock_guard<std::mutex> guard(m_lock);
+    ReadCacheEntry& entry = m_readCache[filename];
+    previous = entry;
+    entry = ReadCacheEntry(obj, timestamp);
     // might we do something if the cache gets too big?
 }
 
 void CommonRuntime::clear_read_cache()
 {
-    m_readCache.clear();
+    ReadCache cleared; // destroyed after the lock is released
+    std::lock_guard<std::mutex> guard(m_lock);
+    cleared.swap(m_readCache);
 }
 
 bool CommonRuntime::is_minimal_logging() const
@@ -269,11 +279,13 @@ void CommonRuntime::log_message(const std::string& msg)
 
 void CommonRuntime::set_last_error(const std::string& error)
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     m_lastError = error;
 }
 
-const std::string& CommonRuntime::get_last_error() const
+std::string CommonRuntime::get_last_error() const
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     return m_lastError;
 }
 
@@ -300,6 +312,7 @@ std::vector<std::string> CommonRuntime::get_client_names() const
 
 void CommonRuntime::add_service(Service* svc)
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     m_allServices.push_back(svc);
     m_typeRegistry.clear();
 }
@@ -307,6 +320,7 @@ void CommonRuntime::add_service(Service* svc)
 void CommonRuntime::remove_service(Service* svc)
 {
     clear_read_cache();
+    std::lock_guard<std::mutex> guard(m_lock);
     m_allServices.remove(svc);
     m_typeRegistry.clear();
 }
@@ -340,6 +354,7 @@ ObjectType* CommonRuntime::get_object_type(const std::string& className) const
     // threw and ignored an exception - as well as having to do multiple
     // searches instead of just the one
 
+    std::lock_guard<std::mutex> guard(m_lock);
     if (m_typeRegistry.size() == 0)
     {
         std::list<Service*>::const_iterator iter;

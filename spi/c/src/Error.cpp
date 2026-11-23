@@ -28,7 +28,9 @@
 #include <stdarg.h>
 #include <spi_util/StringUtil.hpp>
 
-static std::string g_last_error;
+// Per thread: a caller reads the error with spi_Error_get after the failing
+// call has returned, by which time another thread may have failed too.
+static thread_local std::string g_last_error;
 
 /*
 **************************************************************************

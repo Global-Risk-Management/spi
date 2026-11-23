@@ -47,6 +47,7 @@ struct Options
         noObjectFuncs(false),
         noPrefixObjectFuncs(false),
         attributeFuncs(false),
+        threadSafe(false),
         errIsNA(false),
         writeBackup(false),
         usePragmaOnce(false),
@@ -88,6 +89,7 @@ struct Options
     bool noObjectFuncs;
     bool noPrefixObjectFuncs;
     bool attributeFuncs;
+    bool threadSafe;
     bool errIsNA;
     bool writeBackup;
     bool usePragmaOnce;

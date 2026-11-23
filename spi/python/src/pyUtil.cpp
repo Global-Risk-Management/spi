@@ -33,6 +33,7 @@
 #include "pyVersion.hpp"
 
 #include <spi/Map.hpp>
+#include <spi/InputValues.hpp>
 
 SPI_BEGIN_NAMESPACE
 
@@ -187,6 +188,25 @@ PyInterpreterLock::PyInterpreterLock()
 PyInterpreterLock::~PyInterpreterLock()
 {
     PyGILState_Release(gstate);
+}
+
+PyInterpreterUnlock::PyInterpreterUnlock()
+{
+    state = PyEval_SaveThread();
+}
+
+PyInterpreterUnlock::~PyInterpreterUnlock()
+{
+    PyEval_RestoreThread(state);
+}
+
+Value pyCallWithoutGIL(
+    const FunctionCaller* func,
+    const InputValues& inputValues,
+    const InputContext* inputContext)
+{
+    PyInterpreterUnlock unlock;
+    return CallInContext(func, inputValues, inputContext);
 }
 
 SPI_END_NAMESPACE

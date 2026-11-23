@@ -27,6 +27,7 @@
 #include <fstream>
 #include <vector>
 #include <list>
+#include <mutex>
 #include <set>
 
 SPI_BEGIN_NAMESPACE
@@ -79,7 +80,8 @@ public:
     void log_error(const std::exception& e);
     void log_message(const std::string& msg);
     void set_last_error(const std::string& error);
-    const std::string& get_last_error() const;
+    // A copy: another thread may set the last error at any time.
+    std::string get_last_error() const;
 
     // information methods
     std::vector<std::string> get_service_names() const;
@@ -124,6 +126,10 @@ private:
     typedef std::pair<ObjectConstSP, double> ReadCacheEntry;
     typedef std::map <std::string, ReadCacheEntry> ReadCache;
     ReadCache m_readCache;
+
+    // Guards m_lastError, m_typeRegistry, m_readCache and the service list:
+    // functions can be called from several threads at once.
+    mutable std::mutex m_lock;
 
     // not implemented - prevents compiler construction
     CommonRuntime(const CommonRuntime&);

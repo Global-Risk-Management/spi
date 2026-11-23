@@ -128,7 +128,7 @@ public:
     void log_error(const std::exception& e);
     void log_message(const std::string& msg);
     void set_last_error(const std::string& error);
-    const std::string& get_last_error() const;
+    std::string get_last_error() const;
 
     // information methods
     std::vector<std::string> get_service_names() const;

@@ -45,6 +45,8 @@
 #include <spi_util/UUID.hpp>
 
 #include <set>
+#include <atomic>
+#include <mutex>
 
 SPI_BEGIN_NAMESPACE
 
@@ -53,8 +55,10 @@ bool Object::g_add_object_id_string = false;
 
 namespace
 {
-    bool g_object_tracking = false;
-    int g_object_count = 0;
+    // Objects are created and destroyed on any thread.
+    std::atomic<bool> g_object_tracking{false};
+    std::atomic<int> g_object_count{0};
+    std::mutex g_tracked_objects_lock;
     std::set<const Object*> g_tracked_objects;
 }
 
@@ -608,6 +612,7 @@ int Object::get_id() const
 
 void Object::set_tracking(bool tracking)
 {
+    std::lock_guard<std::mutex> guard(g_tracked_objects_lock);
     if (!tracking)
         g_tracked_objects.clear();
 
@@ -616,12 +621,14 @@ void Object::set_tracking(bool tracking)
 
 size_t Object::tracked_object_count()
 {
+    std::lock_guard<std::mutex> guard(g_tracked_objects_lock);
     return g_tracked_objects.size();
 }
 
 std::map<std::string, size_t> Object::tracked_object_by_class_name()
 {
     std::map<std::string, size_t> out;
+    std::lock_guard<std::mutex> guard(g_tracked_objects_lock);
     if (g_object_tracking)
     {
         for (std::set<const Object*>::const_iterator iter = g_tracked_objects.begin();
@@ -649,6 +656,7 @@ Object::Object(bool no_id)
 
     if (g_object_tracking)
     {
+        std::lock_guard<std::mutex> guard(g_tracked_objects_lock);
         g_tracked_objects.insert(this);
     }
 }
@@ -657,6 +665,7 @@ Object::~Object()
 {
     if (g_object_tracking)
     {
+        std::lock_guard<std::mutex> guard(g_tracked_objects_lock);
         g_tracked_objects.erase(this);
     }
 }
