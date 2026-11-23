@@ -350,16 +350,17 @@ XLOPER* xloperSetArray(XLOPER* xloper, int numRows, int numCols, bool expand)
 
 XLOPER12* xloper12SetArray(XLOPER12* xloper, int numRows, int numCols, bool expand)
 {
-    // inside the structure rows and columns are of type WORD
-    // this is much smaller than int, so we had better validate
-    static int maxWord = 0xffff;
+    // inside XLOPER12 rows and columns are of type RW and COL (INT32), so
+    // the limits are those of an Excel 2007+ worksheet, not those of XLOPER
+    const int maxRows = 1048576;
+    const int maxCols = 16384;
 
-    if (numRows > maxWord || numRows < 0)
+    if (numRows > maxRows || numRows < 0)
     {
         throw RuntimeError("Number of rows %d out of range", int(numRows));
     }
 
-    if (numCols > maxWord || numCols < 0)
+    if (numCols > maxCols || numCols < 0)
     {
         throw RuntimeError("Number of columns %d out of range", (int)numCols);
     }
@@ -390,12 +391,12 @@ XLOPER12* xloper12SetArray(XLOPER12* xloper, int numRows, int numCols, bool expa
         }
     }
 
-    xloper->val.array.lparray = NEW_ARRAY(XLOPER12, numRows * numCols);
+    xloper->val.array.lparray = NEW_ARRAY(XLOPER12, (size_t)numRows * (size_t)numCols);
     if (!xloper->val.array.lparray)
         throw RuntimeError("Memory allocation failure");
 
-    xloper->val.array.rows = (WORD)numRows;
-    xloper->val.array.columns = (WORD)numCols;
+    xloper->val.array.rows = (RW)numRows;
+    xloper->val.array.columns = (COL)numCols;
     xloper->xltype = xltypeMulti;
 
     int arraySize = numRows * numCols;
