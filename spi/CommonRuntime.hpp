@@ -74,10 +74,19 @@ public:
     void start_logging(const char* filename, const char* options, bool minimal = false);
     void clear_logging_cache();
     void stop_logging();
+    // A logged call writes two records: a begin record before it runs,
+    //   { call_id = N thread_id = T inputs = <function> }
+    // and an end record when it completes, with the same call_id and its
+    // output, outputs or error (log_end for a call without output):
+    //   { call_id = N thread_id = T output = ... }
+    // With calls on several threads the records of different calls
+    // interleave; replay pairs them by call_id. thread_id numbers the threads
+    // 1, 2, ... in the order they first log a call.
     void log_inputs(const FunctionConstSP& func);
     void log_output(const Value& output);
     void log_outputs(const MapConstSP& outputs);
     void log_error(const std::exception& e);
+    void log_end();
     void log_message(const std::string& msg);
     void set_last_error(const std::string& error);
     // A copy: another thread may set the last error at any time.

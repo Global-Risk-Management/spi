@@ -576,6 +576,11 @@ void Service::log_outputs(const MapConstSP& outputs)
     m_commonRuntime->log_outputs(outputs);
 }
 
+void Service::log_end()
+{
+    m_commonRuntime->log_end();
+}
+
 void Service::log_error(const std::exception& e)
 {
     m_commonRuntime->log_error(e);

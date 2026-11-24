@@ -38,6 +38,7 @@
 #include "CommonRuntime.hpp"
 
 #include <spi_util/CommandLine.hpp>
+#include <map>
 #include <spi_util/StringUtil.hpp>
 #include <spi_util/StreamUtil.hpp>
 #include <spi_util/ClockUtil.hpp>
@@ -646,6 +647,12 @@ const std::vector<ReplayActionSP>& ReplayLog::actions()
     return m_actions;
 }
 
+size_t ReplayLog::incomplete_calls()
+{
+    findActions();
+    return m_incompleteCalls;
+}
+
 void ReplayLog::findActions()
 {
     if (m_actions.size() > 0)
@@ -654,10 +661,51 @@ void ReplayLog::findActions()
     size_t nbItems = m_items.size();
     size_t i;
 
+    // Records with call ids (see CommonRuntime.hpp): a call's begin record
+    // holds its inputs, its end record (same call_id) its output. Other
+    // calls' records can come in between when calls ran on several threads.
+    //
+    // A call is replayed at the position of its end record, i.e. in the
+    // order the calls completed. That order is valid: a call can only use an
+    // object another call returned after that call completed. The objects a
+    // call's inputs define are created at the position of its begin record,
+    // which keeps them ahead of every later reference in the log.
+    std::map<int, MapConstSP> begun; // call_id -> inputs, end not yet seen
+    std::vector<int> begunOrder;
+
     for (i = 0; i < nbItems; ++i)
     {
         const MapConstSP&  item      = m_items[i];
         const std::string& className = item->ClassName();
+        if (className.empty() && item->Exists("call_id"))
+        {
+            int callId = item->GetValue("call_id").getInt();
+            if (item->Exists("inputs"))
+            {
+                MapConstSP inputs = item->GetValue("inputs").getMap();
+                findObjectActions(inputs, m_actions);
+                begun[callId] = convertMapToRef(inputs);
+                begunOrder.push_back(callId);
+                continue;
+            }
+
+            auto found = begun.find(callId);
+            if (found == begun.end())
+                continue; // begun before logging started
+
+            // the output without the ids; none for a call without output
+            MapSP output(new Map(""));
+            for (const std::string& name : item->FieldNames())
+            {
+                if (name != "call_id" && name != "thread_id")
+                    output->SetValue(name, item->GetValue(name));
+            }
+            ReplayActionSP action(new ReplayFunctionAction(found->second,
+                output->NumFields() > 0 ? MapConstSP(output) : MapConstSP()));
+            m_actions.push_back(action);
+            begun.erase(found);
+            continue;
+        }
         if (className.empty())
         {
             continue;
@@ -681,6 +729,17 @@ void ReplayLog::findActions()
             }
         }
         ReplayActionSP action(new ReplayFunctionAction(inputs, output));
+        m_actions.push_back(action);
+    }
+
+    // calls that never completed in the log, last, in the order they began
+    m_incompleteCalls = begun.size();
+    for (int callId : begunOrder)
+    {
+        auto found = begun.find(callId);
+        if (found == begun.end())
+            continue;
+        ReplayActionSP action(new ReplayFunctionAction(found->second, MapConstSP()));
         m_actions.push_back(action);
     }
 }

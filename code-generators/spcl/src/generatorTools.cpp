@@ -1968,7 +1968,15 @@ void writeFunctionOutputLogging(
     size_t indent)
 {
     if (returnValue.empty() && outputs.size() == 0)
-        return; // void function with no output
+    {
+        // void function with no output: an end record without output, so
+        // that replay knows when the call completed
+        std::string spaces(indent+4, ' ');
+        ostr << "\n"
+             << spaces << "if (isLogging)\n"
+             << spaces << "    " << serviceName << "_service()->log_end();\n";
+        return;
+    }
 
     if (returnType && returnValue.empty())
         SPI_THROW_RUNTIME_ERROR("No returnValue for defined returnType");

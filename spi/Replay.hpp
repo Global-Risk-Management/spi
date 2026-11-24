@@ -175,6 +175,11 @@ public:
     /** returns all the actions in the replay log */
     const std::vector<ReplayActionSP>& actions();
 
+    // Logged calls with a begin record but no end record: calls that were
+    // running when logging stopped or the process ended (e.g. crashed).
+    // Replayed last, in the order they began.
+    size_t incomplete_calls();
+
 private:
     ReplayLog();
 
@@ -182,6 +187,7 @@ private:
 
     std::vector<MapConstSP>     m_items;
     std::vector<ReplayActionSP> m_actions;
+    size_t                      m_incompleteCalls = 0;
 
     // prevent copying */
     ReplayLog(const ReplayLog&);

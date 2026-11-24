@@ -127,6 +127,7 @@ public:
     void log_output(const Value& output);
     void log_outputs(const MapConstSP& outputs);
     void log_error(const std::exception& e);
+    void log_end(); // end record of a logged call without output
     void log_message(const std::string& msg);
     void set_last_error(const std::string& error);
     std::string get_last_error() const;

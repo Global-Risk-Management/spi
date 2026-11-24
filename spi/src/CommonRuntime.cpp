@@ -65,6 +65,42 @@ namespace {
     // to, and starts again from 0 in a new session.
     std::atomic<unsigned> g_log_session{0};
     thread_local unsigned g_log_level_session = 0;
+
+    // Ids of logged calls (see CommonRuntime.hpp). The call of this thread
+    // whose begin record has been written and whose end record has not, with
+    // the logging session it belongs to: an end record is only written for
+    // a begin record in the same log.
+    std::atomic<int> g_last_call_id{0};
+    std::atomic<int> g_last_thread_number{0};
+    thread_local int g_thread_number = 0;
+    thread_local int g_open_call_id = 0;
+    thread_local unsigned g_open_call_session = 0;
+
+    int ThreadNumber()
+    {
+        if (g_thread_number == 0)
+            g_thread_number = ++g_last_thread_number;
+        return g_thread_number;
+    }
+
+    MapSP CallRecord(int callId)
+    {
+        MapSP record(new Map(""));
+        record->SetValue("call_id", callId);
+        record->SetValue("thread_id", ThreadNumber());
+        return record;
+    }
+
+    // The record that ends this thread's open call; a plain map (the format
+    // without ids) when there is none, e.g. for log_error outside a call.
+    MapSP EndRecord()
+    {
+        int callId = g_open_call_id;
+        bool open = callId != 0 &&
+            g_open_call_session == g_log_session.load(std::memory_order_relaxed);
+        g_open_call_id = 0;
+        return open ? CallRecord(callId) : MapSP(new Map(""));
+    }
 }
 
 int IncrementLogLevel()
@@ -265,7 +301,14 @@ void CommonRuntime::log_inputs(const FunctionConstSP& func)
     std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
-        m_logger.streamer->to_stream(m_logStream, func);
+        // the begin record is written before the call runs, so that a call
+        // which crashes the process is still in the log
+        int callId = ++g_last_call_id;
+        g_open_call_id = callId;
+        g_open_call_session = g_log_session.load(std::memory_order_relaxed);
+        MapSP record = CallRecord(callId);
+        record->SetValue("inputs", Value(ObjectConstSP(func)));
+        m_logger.streamer->to_stream(m_logStream, MapConstSP(record));
         m_logStream << std::endl;
     }
 }
@@ -275,7 +318,9 @@ void CommonRuntime::log_output(const Value& output)
     std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
-        m_logger.streamer->to_stream(m_logStream, "output", output);
+        MapSP record = EndRecord();
+        record->SetValue("output", output);
+        m_logger.streamer->to_stream(m_logStream, MapConstSP(record));
         m_logStream << std::endl;
     }
 }
@@ -285,7 +330,10 @@ void CommonRuntime::log_outputs(const MapConstSP& outputs)
     std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
-        m_logger.streamer->to_stream(m_logStream, outputs);
+        MapSP record = EndRecord();
+        for (const std::string& name : outputs->FieldNames())
+            record->SetValue(name, outputs->GetValue(name));
+        m_logger.streamer->to_stream(m_logStream, MapConstSP(record));
         m_logStream << std::endl;
     }
 }
@@ -296,11 +344,27 @@ void CommonRuntime::log_error(const std::exception& e)
         std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
         if (is_logging())
         {
-            m_logger.streamer->to_stream(m_logStream, "error", Value(e));
+            MapSP record = EndRecord();
+            record->SetValue("error", Value(e));
+            m_logger.streamer->to_stream(m_logStream, MapConstSP(record));
             m_logStream << std::endl;
         }
     }
     set_last_error(e.what());
+}
+
+void CommonRuntime::log_end()
+{
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
+    if (is_logging() && g_open_call_id != 0)
+    {
+        MapSP record = EndRecord();
+        if (record->NumFields() > 0)
+        {
+            m_logger.streamer->to_stream(m_logStream, MapConstSP(record));
+            m_logStream << std::endl;
+        }
+    }
 }
 
 void CommonRuntime::log_message(const std::string& msg)
