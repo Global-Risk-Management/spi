@@ -1742,7 +1742,7 @@ void ServiceDefinition::writeServiceSource(
 
     if (!m_noLogging)
     {
-        ostr << "static const bool* g_is_logging = nullptr;\n";
+        ostr << "static const std::atomic<bool>* g_is_logging = nullptr;\n";
     }
 
     ostr << "static spi::Date g_time_out;\n"
@@ -2035,7 +2035,7 @@ void ServiceDefinition::writeServiceSource(
 
     ostr << "void " << m_name << "_check_permission()\n"
         << "{\n"
-        << "    static bool g_has_permission = false;\n"
+        << "    static std::atomic<bool> g_has_permission{false}; // read by every call\n"
         << "    if (g_has_permission)\n"
         << "        return; // permission granted not revoked in current session\n"
         << "    " << m_name << "_check_time_out();\n";

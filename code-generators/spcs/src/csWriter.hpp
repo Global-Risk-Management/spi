@@ -211,7 +211,8 @@ private:
         GeneratedOutput& ostr,
         const spdoc::Function* func,
         size_t indent,
-        const char* sep) const;
+        const char* sep,
+        bool keepSelfAlive = false) const;
 
     CServiceConstSP service;
     spdoc::ModuleConstSP module;

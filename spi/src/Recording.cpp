@@ -28,6 +28,9 @@
 #include <spi_util/JSON.hpp>
 
 #include <unordered_map>
+#include <atomic>
+#include <memory>
+#include <mutex>
 
 #undef DEBUG_LOGGING
 #ifdef DEBUG_LOGGING
@@ -72,7 +75,10 @@ SPI_BEGIN_NAMESPACE
 
 namespace
 {
-    bool g_recording = false;
+    // Functions on any thread add records. g_recordsLock guards the globals
+    // below, g_recording is also read without it (a quick test per call).
+    std::atomic<bool> g_recording{false};
+    std::mutex g_recordsLock;
     int g_intervalMinutes = 0;
     std::string g_serverIP;
     std::string g_serverName;
@@ -240,13 +246,6 @@ namespace
         }
     }
 
-    void WriteAndClearRecords()
-    {
-        RecordHeader header;
-        WriteRecords(header, g_records);
-        g_records.clear();
-    }
-
 } // end of anonymous namespace
 
 void StartRecording(
@@ -256,24 +255,15 @@ void StartRecording(
     const std::string& dnLocal,
     const char* version)
 {
-    g_recording = true;
-    g_intervalMinutes = intervalMinutes;
-    g_serverName = serverName;
-    g_serverPort = serverPort;
-    g_dnLocal = dnLocal;
-    g_nextRecordTime = DateTime::Now(true);
-    if (intervalMinutes > 0)
-        g_nextRecordTime = g_nextRecordTime.Add(TimeDelta(0, 60 * intervalMinutes));
-
-    g_records.clear();
-
+    // name lookup before taking the lock: it can take a while
+    std::string serverIP;
 #ifndef SPI_STATIC
-    if (isdigit(g_serverName[0]))
-        g_serverIP = g_serverName;
+    if (isdigit(serverName[0]))
+        serverIP = serverName;
     else
-        g_serverIP = spi_util::UDPGetHostByName(g_serverName);
+        serverIP = spi_util::UDPGetHostByName(serverName);
 #else
-    g_serverIP = g_serverName;
+    serverIP = serverName;
 #endif
 
     std::ostringstream oss;
@@ -282,69 +272,91 @@ void StartRecording(
     {
         oss << ":" << version;
     }
-    AddRecord(oss.str());
-    WriteAndClearRecords();
+
+    std::unordered_map<std::string, size_t> records;
+    std::unique_ptr<RecordHeader> header;
+    {
+        std::lock_guard<std::mutex> guard(g_recordsLock);
+        g_intervalMinutes = intervalMinutes;
+        g_serverName = serverName;
+        g_serverIP = serverIP;
+        g_serverPort = serverPort;
+        g_dnLocal = dnLocal;
+        g_nextRecordTime = DateTime::Now(true);
+        if (intervalMinutes > 0)
+            g_nextRecordTime = g_nextRecordTime.Add(TimeDelta(0, 60 * intervalMinutes));
+
+        g_records.clear();
+        records[oss.str()] = 1;
+        header.reset(new RecordHeader()); // copies the globals above
+        g_recording = true;
+    }
+    // written outside the lock: the upload or file write can take a while
+    WriteRecords(*header, records);
 }
 
 void StopRecording(const char* version)
 {
-    if (g_recording)
+    // thus RECORDING:STOP is always the final message
+    std::ostringstream oss;
+    oss << "RECORDING:STOP";
+    if (version && *version)
     {
-        RecordHeader header;
-        WriteRecords(header, g_records);
-        g_records.clear();
-
-        // thus RECORDING:STOP is always the final message
-        std::ostringstream oss;
-        oss << "RECORDING:STOP";
-        if (version && *version)
-        {
-            oss << ":" << version;
-        }
-        AddRecord(oss.str());
-
-        // there should be no need to recompute the header
-        WriteRecords(header, g_records);
-        g_records.clear();
-        g_recording = false;
+        oss << ":" << version;
     }
+
+    std::unordered_map<std::string, size_t> records;
+    std::unordered_map<std::string, size_t> stopRecord;
+    std::unique_ptr<RecordHeader> header;
+    {
+        std::lock_guard<std::mutex> guard(g_recordsLock);
+        if (!g_recording)
+            return;
+        g_recording = false;
+        records.swap(g_records);
+        stopRecord[oss.str()] = 1;
+        header.reset(new RecordHeader());
+    }
+
+    // there should be no need to recompute the header
+    WriteRecords(*header, records);
+    WriteRecords(*header, stopRecord);
 }
 
 void AddRecord(const std::string& name)
 {
-    if (g_recording)
+    // called by every generated function, on any thread
+    if (!g_recording)
+        return;
+
+    std::unordered_map<std::string, size_t> records;
+    std::unique_ptr<RecordHeader> header;
     {
-        auto iter = g_records.find(name);
-        if (iter != g_records.end())
-        {
-            ++(iter->second);
-        }
-        else
-        {
-            g_records.insert({ name,1 });
-        }
+        std::lock_guard<std::mutex> guard(g_recordsLock);
+        if (!g_recording)
+            return;
 
-        if (g_intervalMinutes > 0)
-        {
-            DateTime now = DateTime::Now(true);
-            if (now.Before(g_nextRecordTime))
-                return;
+        ++g_records[name];
 
-            g_nextRecordTime = now.Add(TimeDelta(0, 60 * g_intervalMinutes));
+        if (g_intervalMinutes <= 0)
+            return;
 
-            std::unordered_map<std::string, size_t> records;
-            records.swap(g_records);
+        DateTime now = DateTime::Now(true);
+        if (now.Before(g_nextRecordTime))
+            return;
 
-            RecordHeader header;
-
-#ifdef RECORD_IN_NEW_THREAD
-            std::thread t(WriteRecords, header, std::move(records));
-            t.detach();
-#else
-            WriteRecords(header, records);
-#endif
-        }
+        g_nextRecordTime = now.Add(TimeDelta(0, 60 * g_intervalMinutes));
+        records.swap(g_records);
+        header.reset(new RecordHeader());
     }
+
+    // written outside the lock: the upload or file write can take a while
+#ifdef RECORD_IN_NEW_THREAD
+    std::thread t(WriteRecords, *header, std::move(records));
+    t.detach();
+#else
+    WriteRecords(*header, records);
+#endif
 }
 
 SPI_END_NAMESPACE

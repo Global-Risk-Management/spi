@@ -40,6 +40,8 @@
 #include "MatrixData.hpp"
 #include "ObjectSmartPtr.hpp"
 
+#include <mutex>
+
 #define SPI_DECLARE_OBJECT_TYPE(T)\
     spi::ObjectType* get_object_type() const override;\
     void to_map(spi::IObjectMap* objMap, bool publicOnly) const override;\
@@ -161,12 +163,18 @@ public:
     ObjectWrapperCache(const char* name=NULL);
     ~ObjectWrapperCache();
 
+    // Not safe when other threads can release the wrapper found: it may
+    // already be being destroyed. Use FindShared.
     Object* Find(const void* inner) const;
+    // Returns the cached wrapper only if it is still alive, with a reference
+    // taken while the cache is locked.
+    ObjectConstSP FindShared(const void* inner) const;
     void Insert(const void* inner, const Object* outer);
     void Delete(const void* inner, const Object* outer);
     size_t Size() const;
 
 private:
+    mutable std::mutex m_lock;
     const char* m_name;
     std::map<const void*, const Object*> m_map;
     size_t m_count;

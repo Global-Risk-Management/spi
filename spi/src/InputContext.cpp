@@ -315,18 +315,19 @@ InputContext::~InputContext()
 
 InputContext* InputContext::Find(const std::string& name)
 {
-    static std::map<std::string, InputContext*> contexts;
-
-    if (contexts.size() == 0)
+    // initialised once, also when the first calls come from several threads
+    static const std::map<std::string, InputContext*> contexts = []
     {
+        std::map<std::string, InputContext*> m;
         InputContext* excelContext = ExcelContext();
         InputContext* pythonContext = PythonContext();
         InputContext* noContext = NoContext();
 
-        contexts[excelContext->Context()] = excelContext;
-        contexts[pythonContext->Context()] = pythonContext;
-        contexts[noContext->Context()] = noContext;
-    }
+        m[excelContext->Context()] = excelContext;
+        m[pythonContext->Context()] = pythonContext;
+        m[noContext->Context()] = noContext;
+        return m;
+    }();
 
     std::map<std::string, InputContext*>::const_iterator iter =
         contexts.find(name);

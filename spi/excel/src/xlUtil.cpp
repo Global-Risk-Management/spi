@@ -39,6 +39,8 @@
 
 #include <spi_util/Utils.hpp>
 
+#include <atomic>
+
 #define NEW(T)         (T*)calloc(sizeof(T),1)
 #define NEW_ARRAY(T,n) (T*)calloc(sizeof(T),n)
 #define FREE(p)        if (p) free(p)
@@ -118,32 +120,42 @@ void xloper12FreeContents(XLOPER12* xloper)
     }
 }
 
-int EXCEL_DATE_OFFSET = 0;
+// Computed on first use, which can be on several calculation threads at
+// once: each computes the value in a local and stores it whole, so no thread
+// sees the intermediate 1900-system value in a 1904-system workbook.
+std::atomic<int> EXCEL_DATE_OFFSET{0};
 int xlGetDateOffset()
 {
-    if (EXCEL_DATE_OFFSET == 0)
+    int offset = EXCEL_DATE_OFFSET.load(std::memory_order_relaxed);
+    if (offset == 0)
     {
-        XLOPER x;
-
-        EXCEL_DATE_OFFSET = 109205; /* Corresponds to 1/1/1901 */
+        offset = 109205; /* Corresponds to 1/1/1901 */
 
         /*
         ** We get the date for 1/1/1904.
         ** If date format is 1904, then the result will be zero.
         ** Otherwise the result will be 4 years worth.
+        **
+        ** Excel12 with local arguments rather than Excel with TempNum: a
+        ** thread-safe callback, and no use of the framework's temporary
+        ** memory on a calculation thread.
         */
-        Excel (xlfDate, (LPXLOPER)&x, 3,
-               TempNum(1904), TempNum(1), TempNum(1));
-
-        if (x.xltype & xltypeNum)
+        XLOPER12 x, year, month, day;
+        year.xltype = month.xltype = day.xltype = xltypeNum;
+        year.val.num = 1904;
+        month.val.num = 1;
+        day.val.num = 1;
+        if (Excel12(xlfDate, &x, 3, &year, &month, &day) == xlretSuccess &&
+            (x.xltype & xltypeNum))
         {
             if (x.val.num <= 1)
             { /* 1904 date system in use */
-                EXCEL_DATE_OFFSET += 1462;
+                offset += 1462;
             }
         }
+        EXCEL_DATE_OFFSET.store(offset, std::memory_order_relaxed);
     }
-    return EXCEL_DATE_OFFSET;
+    return offset;
 }
 
 } // end of anonymous namespace

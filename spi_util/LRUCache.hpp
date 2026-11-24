@@ -4,6 +4,7 @@
 #include "RuntimeError.hpp"
 
 #include <map>
+#include <mutex>
 #include <list>
 #include <vector>
 
@@ -25,8 +26,12 @@ public:
         SPI_UTIL_PRE_CONDITION(size > 0);
     }
 
+    // find, insert and all lock the cache: the generated function caches
+    // (option cache=N) are statics called from any thread. find also changes
+    // the cache (it moves the entry to the front).
     bool find(const K& key, V& value)
     {
+        std::lock_guard<std::mutex> guard(m_mutex);
         map_iterator_type iter = m_map.find(key);
 
         // not in the cache
@@ -44,6 +49,7 @@ public:
 
     void insert(const K& key, const V& value)
     {
+        std::lock_guard<std::mutex> guard(m_mutex);
         map_iterator_type iter = m_map.find(key);
 
         // not in the cache - we may need to remove the last entry
@@ -75,6 +81,7 @@ public:
 
     std::vector<list_element_type> all() const
     {
+        std::lock_guard<std::mutex> guard(m_mutex);
         std::vector<list_element_type> out;
         out.reserve(m_size);
         for (typename std::list<list_element_type>::const_iterator iter = m_list.begin(); iter != m_list.end(); ++iter)
@@ -89,6 +96,7 @@ private:
     std::list<list_element_type> m_list;
     std::map<K, map_element_value_type> m_map;
     size_t m_size;
+    mutable std::mutex m_mutex;
 };
 
 SPI_UTIL_END_NAMESPACE

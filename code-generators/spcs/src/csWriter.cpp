@@ -52,6 +52,25 @@ BEGIN_ANONYMOUS_NAMESPACE
  * Any genuine escapes would end up being doubled up - so only use this
  * for plain text without prior escapes.
  */
+namespace
+{
+    // Objects are passed to C as IntPtr. Once the IntPtr has been read, the
+    // garbage collector may finalise the C# wrapper - which releases the C++
+    // object - while the call is still running (on the finaliser thread,
+    // with no other user thread needed). GC.KeepAlive after the call keeps
+    // the wrappers reachable until the call has returned.
+    std::string keepAliveCode(const std::vector<std::string>& names, bool self,
+        const std::string& spaces)
+    {
+        std::ostringstream oss;
+        if (self)
+            oss << spaces << "System.GC.KeepAlive(this);\n";
+        for (const std::string& name : names)
+            oss << spaces << "System.GC.KeepAlive(" << name << ");\n";
+        return oss.str();
+    }
+}
+
 std::string xmlEscape(const std::string& plainText)
 {
     std::ostringstream oss;
@@ -998,7 +1017,8 @@ void CModule::implementPlatformInvoke(
     GeneratedOutput& ostr,
     const spdoc::Function* func,
     size_t indent,
-    const char* sep) const
+    const char* sep,
+    bool keepSelfAlive) const
 {
     // inputs
     std::string spaces(indent, ' ');
@@ -1035,11 +1055,24 @@ void CModule::implementPlatformInvoke(
         sep = ",";
     }
 
+    // objects to keep alive until the call has returned, on both paths
+    std::vector<std::string> objectInputs;
+    for (size_t i = 0; i < func->inputs.size(); ++i)
+    {
+        const spdoc::AttributeConstSP& arg = func->inputs[i];
+        if (arg->dataType->publicType == spdoc::PublicType::OBJECT)
+            objectInputs.push_back(service->rename(arg->name, true));
+    }
+    std::string keepAlive = keepAliveCode(objectInputs, keepSelfAlive, spaces + "        ");
+
     // error handling
     ostr << ") != 0)\n"
         << spaces << "    {\n"
+        << keepAlive
         << spaces << "        throw spi.ErrorToException();\n"
         << spaces << "    }\n";
+    if (!keepAlive.empty())
+        ostr << keepAliveCode(objectInputs, keepSelfAlive, spaces + "    ");
 }
 
 void CModule::implementClass(
@@ -1302,8 +1335,18 @@ void CModule::implementClass(
             ostr << convertedArg;
             pos += convertedArg.length();
         }
-        ostr << ");\n"
-            << "\n"
+        ostr << ");\n";
+
+        std::vector<std::string> objectInputs;
+        for (size_t i = 0; i < cls->attributes.size(); ++i)
+        {
+            const spdoc::ClassAttributeConstSP& arg = cls->attributes[i];
+            if (arg->dataType->publicType == spdoc::PublicType::OBJECT)
+                objectInputs.push_back(service->rename(arg->name, true));
+        }
+        ostr << keepAliveCode(objectInputs, false, "        ");
+
+        ostr << "\n"
             << "        if (inner == IntPtr.Zero)\n"
             << "        {\n"
             << "            throw spi.ErrorToException();\n"
@@ -1321,7 +1364,9 @@ void CModule::implementClass(
     std::string New = cls->baseClassName.empty() ? "" : "new ";
     ostr << "    static public " << New << cls->name << " Coerce(spi.SpiObject" << nullable << " obj)\n"
         << "    {\n"
-        << "        if (" << cname << "_coerce_from_object(spi.SpiObject.get_inner(obj), out IntPtr inner) != 0)\n"
+        << "        int failed = " << cname << "_coerce_from_object(spi.SpiObject.get_inner(obj), out IntPtr inner);\n"
+        << "        System.GC.KeepAlive(obj); // see keepAliveCode\n"
+        << "        if (failed != 0)\n"
         << "        {\n"
         << "            throw spi.ErrorToException();\n"
         << "        }\n"
@@ -1819,8 +1864,10 @@ void CModule::implementProperty(
         << "            if (" << cname << "_get_" << attr->name
         << "(self, out " << cdt.csiType(attr->arrayDim) << " c_" << attr->name << ") != 0)\n"
         << "            {\n"
+        << "                System.GC.KeepAlive(this);\n"
         << "                throw spi.ErrorToException();\n"
-        << "            }\n";
+        << "            }\n"
+        << "            System.GC.KeepAlive(this);\n";
 
     std::string captureOutput = cdt.c_to_csi(attr->arrayDim, attr->name);
 
@@ -1854,6 +1901,7 @@ void CModule::implementProperty(
             ostr << " ";
         }
         ostr << arg << ");\n"
+            << "            System.GC.KeepAlive(this);\n"
             << "            if (modified == IntPtr.Zero)\n"
             << "            {\n"
             << "                throw spi.ErrorToException();\n"
@@ -1905,7 +1953,7 @@ void CModule::implementClassMethod(
         sep = ",";
     }
 
-    implementPlatformInvoke(ostr, func.get(), 4, sep);
+    implementPlatformInvoke(ostr, func.get(), 4, sep, !method->isStatic);
     implementFunctionEnd(ostr, func.get(), 4, csOutputClass);
 }
 

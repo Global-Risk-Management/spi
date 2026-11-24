@@ -46,6 +46,7 @@
 
 #include <set>
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 
 SPI_BEGIN_NAMESPACE
@@ -55,6 +56,17 @@ bool Object::g_add_object_id_string = false;
 
 namespace
 {
+    // Guards the mutable members of Object (public map, service coercions,
+    // meta data, object id), which can be written while the object is shared
+    // between threads. Striped: a std::mutex per object would add 80 bytes to
+    // every object with MSVC. Never held while calling out of Object, so a
+    // thread never holds two stripes at once.
+    std::mutex& ObjectLock(const Object* o)
+    {
+        static std::mutex locks[64];
+        return locks[(reinterpret_cast<std::uintptr_t>(o) >> 4) % 64];
+    }
+
     // Objects are created and destroyed on any thread.
     std::atomic<bool> g_object_tracking{false};
     std::atomic<int> g_object_count{0};
@@ -118,7 +130,10 @@ ObjectConstSP ObjectType::make_from_map(
         // is a sneaky way of getting around the const state of the object
         //
         // perhaps m_makeFromMap should return non-const object
-        MapSP objMetaData = o->get_meta_data();
+        //
+        // built separately and published with update_meta_data, since meta
+        // data is copy-on-write
+        MapSP objMetaData(new Map(""));
 
         if (omd)
         {
@@ -141,7 +156,7 @@ ObjectConstSP ObjectType::make_from_map(
                 objMetaData->SetValue(*iter, metaData->GetValue(*iter));
             }
         }
-        objMetaData->SetClassName("Map");
+        o->update_meta_data(objMetaData);
     }
 
     return o;
@@ -312,36 +327,48 @@ MapConstSP Object::get_attributes() const
     return aMap;
 }
 
-const MapConstSP& Object::get_public_map() const
+MapConstSP Object::get_public_map() const
 {
-    if (!m_public_map)
+    std::string objectId;
+    MapConstSP metaData;
     {
-        // create the public map - which is why m_public_map is mutable
-        MapSP aMap(new Map(get_class_name()));
-
-        if (!m_object_id.empty())
-            aMap->SetValue("object_id", m_object_id, true);
-
-        ObjectMap objectMap(aMap);
-        to_map(&objectMap, true);
-
-        if (m_meta_data && m_meta_data->NumFields() > 0)
-        {
-            // skip objectMap.setObject and go straight to aMap->setValue
-            // this is because we don't want meta_data appearing in the list of names
-            // SetValue has a parameter (excludeFromNames) that can only be used
-            // for a direct calls instead of via ObjectMap::SetObject
-            aMap->SetValue("meta_data", MapObject::Make(m_meta_data)->to_value(), true);
-        }
-
-        m_public_map = aMap;
+        std::lock_guard<std::mutex> guard(ObjectLock(this));
+        if (m_public_map)
+            return m_public_map;
+        objectId = m_object_id;
+        metaData = m_meta_data;
     }
+
+    // create the public map - which is why m_public_map is mutable
+    //
+    // built outside the lock, since to_map can reach other objects; if
+    // another thread has published a map meanwhile, that one is returned
+    MapSP aMap(new Map(get_class_name()));
+
+    if (!objectId.empty())
+        aMap->SetValue("object_id", objectId, true);
+
+    ObjectMap objectMap(aMap);
+    to_map(&objectMap, true);
+
+    if (metaData && metaData->NumFields() > 0)
+    {
+        // skip objectMap.setObject and go straight to aMap->setValue
+        // this is because we don't want meta_data appearing in the list of names
+        // SetValue has a parameter (excludeFromNames) that can only be used
+        // for a direct calls instead of via ObjectMap::SetObject
+        aMap->SetValue("meta_data", MapObject::Make(metaData)->to_value(), true);
+    }
+
+    std::lock_guard<std::mutex> guard(ObjectLock(this));
+    if (!m_public_map)
+        m_public_map = aMap;
     return m_public_map;
 }
 
 Value Object::get_value(const std::string & name) const
 {
-    const MapConstSP& m = get_public_map();
+    MapConstSP m = get_public_map();
     if (name.empty())
     {
         return m->FieldNames();
@@ -354,8 +381,9 @@ Value Object::as_value() const
     return Value();
 }
 
-const std::string& Object::get_object_id() const
+std::string Object::get_object_id() const
 {
+    std::lock_guard<std::mutex> guard(ObjectLock(this));
 #ifdef CREATE_OBJECT_ID_ON_REQUEST
     if (m_object_id.empty())
     {
@@ -400,7 +428,9 @@ void Object::clear_public_map() const
 {
     // m_public_map is mutable - clear_public_map should only be called from a non-const method
     // however we declare all object types as const shared pointers - so this method itself is const
-    m_public_map.reset();
+    MapConstSP cleared; // released after the lock
+    std::lock_guard<std::mutex> guard(ObjectLock(this));
+    cleared.swap(m_public_map);
 }
 
 ObjectConstSP Object::coerce_to_object(const std::string& name) const
@@ -429,23 +459,26 @@ bool Object::to_stream(
     }
 
     MapConstSP metaDataStreamed;
+    MapConstSP ownMetaData = get_meta_data();
 
     // mergeMetaData says that we we need to preserve existing meta_data
     // (if it has contents), but we cnnot use update_meta_data since we don't
     // want to amend Object
-    if (mergeMetaData && m_meta_data->FieldNames().size() > 0)
+    if (mergeMetaData && ownMetaData->FieldNames().size() > 0)
     {
         MapSP combined(new Map("Map"));
-        for (const auto& name : m_meta_data->FieldNames())
+        for (const auto& name : ownMetaData->FieldNames())
         {
-            combined->SetValue(name, m_meta_data->GetValue(name));
+            combined->SetValue(name, ownMetaData->GetValue(name));
         }
 
         if (metaData)
         {
             for (const auto& name : metaData->FieldNames())
             {
-                combined->SetValue(name, m_meta_data->GetValue(name));
+                // was m_meta_data->GetValue(name): the given meta data is
+                // what overrides the object's own
+                combined->SetValue(name, metaData->GetValue(name));
             }
         }
         metaDataStreamed = combined;
@@ -521,8 +554,12 @@ ObjectConstSP Object::service_coercion(const Service* svc) const
 {
     SPI_PRE_CONDITION(svc);
 
-    if (m_serviceCoercion.count(svc))
-        return m_serviceCoercion[svc];
+    {
+        std::lock_guard<std::mutex> guard(ObjectLock(this));
+        auto found = m_serviceCoercion.find(svc);
+        if (found != m_serviceCoercion.end())
+            return found->second;
+    }
 
     ObjectType* ot;
     try
@@ -561,8 +598,11 @@ ObjectConstSP Object::service_coercion(const Service* svc) const
         // since this is time-consuming we keep track of the fact that
         // we have performed this coercion so that next time around it
         // will be quicker
-        m_serviceCoercion[svc] = obj;
-        return obj;
+        //
+        // made outside the lock; if another thread got there first, its
+        // object is kept and returned
+        std::lock_guard<std::mutex> guard(ObjectLock(this));
+        return m_serviceCoercion.try_emplace(svc, obj).first->second;
     }
     catch (std::exception&)
     {
@@ -583,8 +623,9 @@ void* Object::get_py_object() const
     return NULL;
 }
 
-const MapSP& Object::get_meta_data() const
+MapConstSP Object::get_meta_data() const
 {
+    std::lock_guard<std::mutex> guard(ObjectLock(this));
     return m_meta_data;
 }
 
@@ -592,16 +633,28 @@ void Object::update_meta_data(const MapConstSP& meta_data) const
 {
     if (meta_data)
     {
+        // copy-on-write: other threads may be reading the current map, so a
+        // new one is built and published. The old maps are released after
+        // the lock (declared before the guard).
+        MapConstSP previous;
+        MapConstSP previousPublicMap;
+        std::lock_guard<std::mutex> guard(ObjectLock(this));
+        MapSP updated(new Map(""));
+        for (const auto& name : m_meta_data->FieldNames())
+        {
+            updated->SetValue(name, m_meta_data->GetValue(name));
+        }
         for (const auto& name : meta_data->FieldNames())
         {
-            m_meta_data->SetValue(name, meta_data->GetValue(name));
+            updated->SetValue(name, meta_data->GetValue(name));
         }
-        if (m_meta_data->FieldNames().size() > 0)
+        if (updated->FieldNames().size() > 0)
         {
-            m_meta_data->SetClassName("Map");
+            updated->SetClassName("Map");
         }
-
-        clear_public_map();
+        previous.swap(m_meta_data);
+        m_meta_data = updated;
+        previousPublicMap.swap(m_public_map);
     }
 }
 
@@ -717,6 +770,7 @@ ObjectConstSP Object::constructor_from_map(
 
 void Object::set_object_id(const std::string& object_id) const
 {
+    std::lock_guard<std::mutex> guard(ObjectLock(this));
 #ifndef CREATE_OBJECT_ID_ON_REQUEST
     if (object_id.empty())
     {
@@ -798,6 +852,7 @@ ObjectWrapperCache::~ObjectWrapperCache()
 
 Object* ObjectWrapperCache::Find(const void* inner) const
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     std::map<const void*, const Object*>::const_iterator iter = m_map.find(inner);
 
     if (iter == m_map.end())
@@ -810,9 +865,30 @@ Object* ObjectWrapperCache::Find(const void* inner) const
     return (Object*)iter->second;
 }
 
+ObjectConstSP ObjectWrapperCache::FindShared(const void* inner) const
+{
+    // The wrapper's destructor removes it from the cache, but its reference
+    // count reaches zero before that. Under the lock the wrapper cannot be
+    // freed, and tryIncRefCount refuses one that is already being destroyed.
+    std::lock_guard<std::mutex> guard(m_lock);
+    std::map<const void*, const Object*>::const_iterator iter = m_map.find(inner);
+
+    if (iter == m_map.end() || !iter->second->tryIncRefCount())
+        return ObjectConstSP();
+
+#ifdef TRACE_WRAPPER_CACHE
+    ++m_found;
+#endif
+
+    return ObjectConstSP(iter->second, false); // adopts the reference taken
+}
+
 void ObjectWrapperCache::Insert(const void* inner, const Object* outer)
 {
-    m_map.insert(std::pair<const void*,const Object*>(inner,outer));
+    // Replaces an entry whose wrapper is being destroyed on another thread
+    // (FindShared refused it, so a new wrapper is being made).
+    std::lock_guard<std::mutex> guard(m_lock);
+    m_map.insert_or_assign(inner, outer);
 #ifdef TRACE_WRAPPER_CACHE
     ++m_count;
     if (m_map.size() > m_maxSize)
@@ -822,16 +898,19 @@ void ObjectWrapperCache::Insert(const void* inner, const Object* outer)
 
 void ObjectWrapperCache::Delete(const void* inner, const Object* outer)
 {
+    // The entry may already belong to a newer wrapper of the same inner
+    // object (see Insert); then it is kept.
+    std::lock_guard<std::mutex> guard(m_lock);
     std::map<const void*, const Object*>::iterator iter = m_map.find(inner);
-    if (iter != m_map.end())
+    if (iter != m_map.end() && iter->second == outer)
     {
-        SPI_POST_CONDITION(iter->second == outer);
         m_map.erase(iter);
     }
 }
 
 size_t ObjectWrapperCache::Size() const
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     return m_map.size();
 }
 

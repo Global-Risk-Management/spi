@@ -21,10 +21,20 @@
 
 #include "MemoryManager.hpp"
 
+#include <mutex>
+
 //
 // Singleton instance of the class
 //
 MemoryManager* vpmm;
+
+//
+// SPI: thread-safe functions use temporary memory on Excel's calculation
+// threads. Finding or creating a thread's pool reads and changes the pool
+// array, and GrowPools reallocates it, so every request is made under this
+// lock. The memory handed out stays valid when the array is reallocated.
+//
+static std::mutex vmmLock;
 
 //
 // Interface for C callers to ask for memory
@@ -34,6 +44,7 @@ MemoryManager* vpmm;
 extern "C"
 LPSTR MGetTempMemory(size_t cByte)
 {
+    std::lock_guard<std::mutex> guard(vmmLock);
     return MemoryManager::GetManager()->CPP_GetTempMemory(cByte);
 }
 
@@ -45,6 +56,7 @@ LPSTR MGetTempMemory(size_t cByte)
 extern "C"
 void MFreeAllTempMemory()
 {
+    std::lock_guard<std::mutex> guard(vmmLock);
     MemoryManager::GetManager()->CPP_FreeAllTempMemory();
 }
 

@@ -150,7 +150,8 @@ public:
 
     const char* get_class_name() const;
     // gets a map of public attributes
-    const MapConstSP& get_public_map() const;
+    // returned by value: another thread may reset the cached map meanwhile
+    MapConstSP get_public_map() const;
     // gets a public value
     Value get_value(const std::string& name) const;
     // gets a map of all attributes (private or public)
@@ -201,9 +202,11 @@ public:
     const Service* get_service() const;
     virtual void* get_py_object() const;
 
-    const MapSP& get_meta_data() const;
+    // meta data is copy-on-write: the map returned is never changed
+    // afterwards; update_meta_data publishes a new map
+    MapConstSP get_meta_data() const;
     void update_meta_data(const MapConstSP& meta_data) const;
-    const std::string& get_object_id() const;
+    std::string get_object_id() const;
     DateTime get_timestamp() const; // derived from object_id
 
     static bool g_add_object_id_file;
@@ -233,9 +236,11 @@ protected:
 private:
     int m_id;
     mutable FunctionConstSP m_constructor;
+    // The mutable members below can be written while the object is shared
+    // between threads; they are accessed under ObjectLock(this) (Object.cpp).
     mutable MapConstSP m_public_map;
     mutable std::map<const Service*, ObjectConstSP> m_serviceCoercion;
-    MapSP m_meta_data;
+    mutable MapConstSP m_meta_data;
     mutable std::string m_object_id;
 
     Object(const Object&);

@@ -258,8 +258,11 @@ PyObject* spi_py_object_set_meta_data(SpiPyObject* self, PyObject* args)
 
         const std::string& name = inputs[0].getString();
 
-        self->obj->get_meta_data()->SetValue(name, inputs[1]);
-        self->obj->get_meta_data()->SetClassName("Map"); // just in case
+        // through update_meta_data: the object's meta data is copy-on-write,
+        // since other threads may be reading it while the GIL is released
+        spi::MapSP md(new spi::Map(""));
+        md->SetValue(name, inputs[1]);
+        self->obj->update_meta_data(md);
 
         PyObject* out = (PyObject*)self; // support a fluent interface
         spi::PYO_INCREF(out);

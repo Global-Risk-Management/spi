@@ -24,6 +24,7 @@
 
 #include "Object.hpp"
 
+#include <atomic>
 #include <fstream>
 #include <vector>
 #include <list>
@@ -116,7 +117,7 @@ public:
     // logging methods
     bool is_minimal_logging() const;
     bool is_logging() const;
-    const bool* is_logging_flag() const;
+    const std::atomic<bool>* is_logging_flag() const;
     //void increment_log_level();
     //void decrement_log_level();
     void start_logging(const char* filename, const char* options, bool minimal = false);
@@ -164,7 +165,7 @@ private:
     std::map<std::string, FunctionCaller*> m_functions;
     std::map<std::string, EnumInfo*> m_enums;
     int                    m_connections;
-    bool                   m_isLogging;
+    std::atomic<bool>      m_isLogging; // read by every generated function
     std::vector<std::string> m_svos;
 
     CommonRuntimeSP        m_commonRuntime;

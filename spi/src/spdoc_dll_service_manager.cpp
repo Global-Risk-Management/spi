@@ -149,7 +149,7 @@ void spdoc_check_time_out()
 
 void spdoc_check_permission()
 {
-    static bool g_has_permission = false;
+    static std::atomic<bool> g_has_permission{false}; // read by every call
     if (g_has_permission)
         return; // permission granted not revoked in current session
     spdoc_check_time_out();

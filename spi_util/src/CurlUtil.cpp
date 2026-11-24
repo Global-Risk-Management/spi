@@ -60,14 +60,36 @@ private:
 
 spi_boost::shared_ptr<GlobalInit> GlobalInitialisation;
 
+// Guards GlobalInitialisation. Shared while CURL is in use (CurlUse),
+// exclusive to initialise or shut down. Previously InitializeCURL and
+// ShutdownCURL each had their own function-local lock, so they did not
+// exclude each other, and ShutdownCURL (called before every UDP upload)
+// could run while another thread was reading a URL.
+std::shared_mutex g_curlLock;
+
 END_ANONYMOUS_NAMESPACE
 
 void InitializeCURL()
 {
-    SPI_UTIL_LOCAL_LOCK;
+    std::unique_lock<std::shared_mutex> lock(g_curlLock);
 
     if (!GlobalInitialisation)
         GlobalInitialisation.reset(new GlobalInit());
+}
+
+CurlUse::CurlUse()
+{
+    for (;;)
+    {
+        std::shared_lock<std::shared_mutex> shared(g_curlLock);
+        if (GlobalInitialisation)
+        {
+            m_lock = std::move(shared);
+            return;
+        }
+        shared.unlock();
+        InitializeCURL();
+    }
 }
 
 void errorHandler(CURLcode status)
@@ -82,7 +104,7 @@ void errorHandler(CURLcode status)
 
 void ShutdownCURL()
 {
-    SPI_UTIL_LOCAL_LOCK;
+    std::unique_lock<std::shared_mutex> lock(g_curlLock);
 
     if (GlobalInitialisation)
         GlobalInitialisation.reset();

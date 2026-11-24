@@ -107,10 +107,10 @@ PublicType verifyPrimitiveTypeName(
 PublicType verifyPrimitiveTypeName_Helper(
     const std::string& typeName)
 {
-    static std::map<std::string, PublicType::Enum> goodTypes;
-
-    if (goodTypes.empty())
+    // initialised once, also when the first calls come from several threads
+    static const std::map<std::string, PublicType::Enum> goodTypes = []
     {
+        std::map<std::string, PublicType::Enum> goodTypes;
         goodTypes["bool"] = PublicType::BOOL;
         goodTypes["char"] = PublicType::CHAR;
         goodTypes["int"] = PublicType::INT;
@@ -121,9 +121,10 @@ PublicType verifyPrimitiveTypeName_Helper(
         goodTypes["spi::ObjectConstSP&"] = PublicType::OBJECT;
         goodTypes["spi::Variant&"] = PublicType::VARIANT;
         goodTypes["spi::MapObjectSP&"] = PublicType::MAP;
-    }
+        return goodTypes;
+    }();
 
-    std::map<std::string, PublicType::Enum>::iterator iter =
+    std::map<std::string, PublicType::Enum>::const_iterator iter =
         goodTypes.find(typeName);
 
     if (iter == goodTypes.end())

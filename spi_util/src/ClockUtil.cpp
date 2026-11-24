@@ -38,7 +38,18 @@ void Sleep(int ms)
     ::Sleep(ms);
 }
 
-double Clock::g_scaling = 0.0;
+namespace {
+    double PerformanceFrequency()
+    {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        return (double)(frequency.QuadPart);
+    }
+}
+
+// set once at load, rather than by the first Start (possibly on several
+// threads at once)
+double Clock::g_scaling = PerformanceFrequency();
 
 Clock::Clock()
 :
@@ -47,12 +58,6 @@ m_start(0)
 
 void Clock::Start()
 {
-    if (g_scaling == 0.0)
-    {
-        LARGE_INTEGER frequency;
-        QueryPerformanceFrequency(&frequency);
-        g_scaling = (double)(frequency.QuadPart);
-    }
     LARGE_INTEGER startTime;
     QueryPerformanceCounter(&startTime);
     m_start = (double)(startTime.QuadPart);
@@ -135,8 +140,9 @@ namespace {
     thread_local ClockFunction* g_parent = nullptr;
 
     // Guards the shared ClockEvents while profiling; with calls on several
-    // threads the attribution of unallocated time is approximate.
-    std::mutex g_clockEventsLock;
+    // threads the attribution of unallocated time is approximate. Recursive:
+    // Write calls GetProfile and Clear, ClockFunction calls Log.
+    std::recursive_mutex g_clockEventsLock;
 
 } // end of anonymous namespace
 
@@ -181,6 +187,7 @@ ClockEvents::ClockEvents()
 
 void ClockEvents::Start()
 {
+    std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
     m_started = true;
     m_indexEvents.clear();
     m_clock.Start();
@@ -190,6 +197,7 @@ void ClockEvents::Start()
 
 double ClockEvents::Log(const char* msg, double extraTime, bool recursive)
 {
+    std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
     if (!m_started)
         return 0.0;
 
@@ -207,6 +215,7 @@ double ClockEvents::Log(const char* msg, double extraTime, bool recursive)
 
 void ClockEvents::Write(const char* filename)
 {
+    std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
     if (!m_started)
         return;
 
@@ -283,6 +292,7 @@ void Profile::Write(const char* filename) const
 
 void ClockEvents::GetProfile(Profile& profile) const
 {
+    std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
     profile.Clear();
 
     std::map<std::string, double> indexTime;
@@ -336,6 +346,7 @@ void ClockEvents::GetProfile(Profile& profile) const
 
 void ClockEvents::Clear()
 {
+    std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
     m_started = false;
     m_indexEvents.clear();
 }
@@ -384,7 +395,7 @@ ClockFunction::ClockFunction(const char* func, ClockEvents* events)
 
     if (m_events->m_started)
     {
-        std::lock_guard<std::mutex> guard(g_clockEventsLock);
+        std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
         double time = m_events->m_clock.Time();
         double unallocated = time - m_events->m_time;
 
@@ -416,7 +427,7 @@ void ClockFunction::shutdown()
     {
         if (m_events->m_started)
         {
-            std::lock_guard<std::mutex> guard(g_clockEventsLock);
+            std::lock_guard<std::recursive_mutex> guard(g_clockEventsLock);
             double elapsedTime = m_events->Log(m_func, m_extraTime, m_recursive);
             m_events->m_unallocatedTime = m_unallocatedTime;
             g_parent = m_parent;

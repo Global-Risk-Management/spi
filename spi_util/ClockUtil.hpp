@@ -34,6 +34,7 @@
 #include "DeclSpec.h"
 #include "Namespace.hpp"
 
+#include <atomic>
 #include <map>
 #include <string>
 #include <vector>
@@ -122,7 +123,7 @@ private:
     typedef std::map<std::string, ClockEventCount> IndexClockEventCount;
     IndexClockEventCount m_indexEvents;
     Clock m_clock;
-    bool m_started;
+    std::atomic<bool> m_started; // also read without the lock
     double m_time;
     double m_unallocatedTime;
 

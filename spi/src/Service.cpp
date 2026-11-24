@@ -68,12 +68,10 @@ ServiceSP Service::CommonService()
     // as such this will get deleted in random sequence once created
     // if we want to control the deletion we need a specific shutdown
     // routine and change commonService to be a global static
-    static ServiceSP commonService;
-
-    if (!commonService)
-    {
-        commonService = new Service();
-    }
+    //
+    // a function-local static is initialised once even when several threads
+    // make the first call at the same time
+    static const ServiceSP commonService(new Service());
 
     return commonService;
 }
@@ -203,7 +201,13 @@ void Service::add_object_type(ObjectType* type)
 {
     // we allow the common service types to be overwritten
     // at present only native Python types can be put into the common service
+    //
+    // under the common runtime's lock: types can be added while other threads
+    // are calling (a Python module imported, a Python class defined). The
+    // combined registry is cleared so that it is rebuilt with the new type.
+    std::lock_guard<std::mutex> guard(m_commonRuntime->m_lock);
     m_typeRegistry.add_type(type, m_commonService);
+    m_commonRuntime->m_typeRegistry.clear();
     type->set_service(this);
 }
 
@@ -213,6 +217,7 @@ ObjectType* Service::get_object_type(const char* className) const
 
     if (m_commonService)
         return m_commonRuntime->get_object_type(className);
+    std::lock_guard<std::mutex> guard(m_commonRuntime->m_lock);
     return m_typeRegistry.get_type(className);
 }
 
@@ -222,6 +227,7 @@ ObjectType* Service::get_object_type(const std::string& className) const
 
     if (m_commonService)
         return m_commonRuntime->get_object_type(className);
+    std::lock_guard<std::mutex> guard(m_commonRuntime->m_lock);
     return m_typeRegistry.get_type(className);
 }
 
@@ -535,7 +541,7 @@ bool Service::is_logging() const
     return m_commonRuntime->is_logging();
 }
 
-const bool* Service::is_logging_flag() const
+const std::atomic<bool>* Service::is_logging_flag() const
 {
     return &m_isLogging;
 }

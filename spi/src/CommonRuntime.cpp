@@ -49,16 +49,32 @@
 
 #include <time.h>
 
+#include <atomic>
+
 SPI_BEGIN_NAMESPACE
 
 namespace {
     // Nesting depth of logged calls, per thread: calls on different threads
     // nest independently.
     thread_local int g_log_level = 0;
+
+    // Counts start_logging calls. A call that is running when logging stops
+    // skips its DecrementLogLevel (the generated code tests the logging flag
+    // again at the end), and stop_logging can only reset the level of its own
+    // thread. So each thread remembers the logging session its level belongs
+    // to, and starts again from 0 in a new session.
+    std::atomic<unsigned> g_log_session{0};
+    thread_local unsigned g_log_level_session = 0;
 }
 
 int IncrementLogLevel()
 {
+    unsigned session = g_log_session.load(std::memory_order_relaxed);
+    if (g_log_level_session != session)
+    {
+        g_log_level_session = session;
+        g_log_level = 0;
+    }
     // POST-INCREMENT to return previous value
     return g_log_level++;
 }
@@ -105,10 +121,10 @@ CommonRuntimeSP CommonRuntime::Make()
     //
     // there is a case for using a pointer to static instead of
     // shared pointer
-    static CommonRuntimeSP crt;
-
-    if (!crt)
-        crt = new CommonRuntime();
+    //
+    // a function-local static is initialised once even when several threads
+    // make the first call at the same time
+    static const CommonRuntimeSP crt(new CommonRuntime());
 
     return crt;
 }
@@ -169,11 +185,13 @@ void CommonRuntime::clear_read_cache()
 
 bool CommonRuntime::is_minimal_logging() const
 {
+    std::lock_guard<std::recursive_mutex> guard(m_logLock);
     return !!(m_logger.streamer);
 }
 
 bool CommonRuntime::is_logging() const
 {
+    std::lock_guard<std::recursive_mutex> guard(m_logLock);
     return m_logger.streamer && !m_logger.minimal;
 }
 
@@ -187,13 +205,16 @@ void CommonRuntime::start_logging(
     // one use case for specifying something else is when you have a log file
     // that you want to replay with two versions of the software and want to
     // avoid the noise of object references which can mess up the comparison
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     stop_logging();
+    ++g_log_session; // levels left over from the previous session are reset
 
     m_logStream.open(filename);
     m_logStream << "# Logging starts: " << spi_util::Timestamp() << std::endl;
     bool hasOptions = options && *options;
     m_logger.streamer = ObjectTextStreamer::Make(ServiceConstSP(), hasOptions ? options : "ACC");
     m_logger.minimal = minimal;
+    std::lock_guard<std::mutex> guard(m_lock);
     for (std::list<Service*>::const_iterator iter = m_allServices.begin();
         iter != m_allServices.end(); ++iter)
     {
@@ -210,12 +231,14 @@ void CommonRuntime::start_logging(
 
 void CommonRuntime::clear_logging_cache()
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (m_logger.streamer)
         m_logger.streamer->clear_cache();
 }
 
 void CommonRuntime::stop_logging()
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (m_logStream.is_open())
     {
         m_logStream << "# Logging ends: " << spi_util::Timestamp() << std::endl;
@@ -223,17 +246,23 @@ void CommonRuntime::stop_logging()
     }
     m_logger.minimal = false;
     m_logger.streamer.reset();
-    for (std::list<Service*>::const_iterator iter = m_allServices.begin();
-         iter != m_allServices.end(); ++iter)
     {
-        Service* svc = *iter;
-        svc->set_logging(false);
+        std::lock_guard<std::mutex> guard(m_lock);
+        for (std::list<Service*>::const_iterator iter = m_allServices.begin();
+             iter != m_allServices.end(); ++iter)
+        {
+            Service* svc = *iter;
+            svc->set_logging(false);
+        }
     }
+    // per thread since the prototype: only this thread's level is reset; the
+    // others return to 0 as their calls complete
     g_log_level = 0;
 }
 
 void CommonRuntime::log_inputs(const FunctionConstSP& func)
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
         m_logger.streamer->to_stream(m_logStream, func);
@@ -243,6 +272,7 @@ void CommonRuntime::log_inputs(const FunctionConstSP& func)
 
 void CommonRuntime::log_output(const Value& output)
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
         m_logger.streamer->to_stream(m_logStream, "output", output);
@@ -252,6 +282,7 @@ void CommonRuntime::log_output(const Value& output)
 
 void CommonRuntime::log_outputs(const MapConstSP& outputs)
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_logging())
     {
         m_logger.streamer->to_stream(m_logStream, outputs);
@@ -261,16 +292,20 @@ void CommonRuntime::log_outputs(const MapConstSP& outputs)
 
 void CommonRuntime::log_error(const std::exception& e)
 {
-    if (is_logging())
     {
-        m_logger.streamer->to_stream(m_logStream, "error", Value(e));
-        m_logStream << std::endl;
+        std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
+        if (is_logging())
+        {
+            m_logger.streamer->to_stream(m_logStream, "error", Value(e));
+            m_logStream << std::endl;
+        }
     }
     set_last_error(e.what());
 }
 
 void CommonRuntime::log_message(const std::string& msg)
 {
+    std::lock_guard<std::recursive_mutex> logGuard(m_logLock);
     if (is_minimal_logging())
     {
         m_logStream << "# " << msg << std::endl;
@@ -293,6 +328,7 @@ std::vector<std::string> CommonRuntime::get_service_names() const
 {
     std::vector<std::string> serviceNames;
 
+    std::lock_guard<std::mutex> guard(m_lock);
     for (std::list<Service*>::const_iterator iter = m_allServices.begin();
         iter != m_allServices.end(); ++iter)
     {
@@ -305,6 +341,7 @@ std::vector<std::string> CommonRuntime::get_service_names() const
 
 std::vector<std::string> CommonRuntime::get_client_names() const
 {
+    std::lock_guard<std::mutex> guard(m_lock);
     std::vector<std::string> clientNames(m_clients.begin(), m_clients.end());
 
     return clientNames;
@@ -328,7 +365,10 @@ void CommonRuntime::remove_service(Service* svc)
 void CommonRuntime::add_client(const char * client)
 {
     if (client)
+    {
+        std::lock_guard<std::mutex> guard(m_lock);
         m_clients.insert(std::string(client));
+    }
 }
 
 bool CommonRuntime::has_client(const char * client) const
@@ -336,6 +376,7 @@ bool CommonRuntime::has_client(const char * client) const
     if (!client)
         return false;
 
+    std::lock_guard<std::mutex> guard(m_lock);
     std::set<std::string>::const_iterator iter = m_clients.find(std::string(client));
     if (iter == m_clients.end())
         return false;

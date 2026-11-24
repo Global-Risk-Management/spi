@@ -147,7 +147,14 @@ BOOL CALLBACK EnumProc2(HWND hwnd, LPEnumStruct2 pEnum)
             if (pid == pEnum->pid) 
             {
                 // Check the window caption
-                if (::GetWindowText(hwnd, szCaption, sizeof(szFunctionWizardCaption))) 
+                // InternalGetWindowText: GetWindowText sends WM_GETTEXT to
+                // the thread owning the window (Excel's main thread), which
+                // can stall or deadlock a calculation thread while the main
+                // thread waits for the multithreaded recalculation
+                WCHAR wCaption[sizeof(szFunctionWizardCaption)];
+                if (::InternalGetWindowText(hwnd, wCaption, sizeof(szFunctionWizardCaption)) &&
+                    ::WideCharToMultiByte(CP_ACP, 0, wCaption, -1, szCaption, sizeof(szCaption),
+                                          NULL, NULL)) 
                 {
                     if (CompareString(MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), SORT_DEFAULT),
                         NORM_IGNORECASE, (LPSTR)szCaption,

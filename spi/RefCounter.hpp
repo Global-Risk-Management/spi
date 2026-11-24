@@ -77,6 +77,19 @@ public:
     long getRefCount() const { return m_refCount.load(std::memory_order_relaxed); }
     long incRefCount() const { return m_refCount.fetch_add(1, std::memory_order_relaxed) + 1; }
     long decRefCount() const { return m_refCount.fetch_sub(1, std::memory_order_acq_rel) - 1; }
+    // Takes a reference only if the count is not zero, i.e. the object is not
+    // already being destroyed by another thread. For caches of raw pointers.
+    bool tryIncRefCount() const
+    {
+        long n = m_refCount.load(std::memory_order_relaxed);
+        while (n > 0)
+        {
+            if (m_refCount.compare_exchange_weak(n, n + 1, std::memory_order_acquire,
+                                                 std::memory_order_relaxed))
+                return true;
+        }
+        return false;
+    }
 
     friend void intrusive_ptr_add_ref(RefCounter *p)
     {

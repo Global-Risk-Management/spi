@@ -26,6 +26,11 @@ extern "C" {
 
 double dg_strtod(const char *s00, char **se);
 
+/* The two locks dg_strtod needs when called on several threads at once
+   (ACQUIRE_DTOA_LOCK/FREE_DTOA_LOCK, n = 0 or 1); defined in MapReader.cpp. */
+void dg_strtod_lock(int n);
+void dg_strtod_unlock(int n);
+
 #ifdef __cplusplus
 }
 #endif

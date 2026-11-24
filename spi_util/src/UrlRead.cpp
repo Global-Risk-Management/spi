@@ -193,9 +193,10 @@ void URLReadContentsData(
 {
     SPI_UTIL_PRE_CONDITION(timeout != 0);
 
-    LinkedList headers;
+    // declared before the header list and the handle, so released after them
+    CurlUse curlUse;
 
-    InitializeCURL();
+    LinkedList headers;
 
     CURL* handle = curl_easy_init();
     spi_boost::shared_ptr<CURL> spHandle(handle, curl_easy_cleanup);
@@ -338,7 +339,7 @@ JSONMapConstSP URLReadContentsJSON(
 
 std::string URLEscape(const std::string& url)
 {
-    InitializeCURL();
+    CurlUse curlUse;
 
     CURL* handle = curl_easy_init();
 

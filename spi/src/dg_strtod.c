@@ -525,6 +525,13 @@ BCinfo { int dp0, dp1, dplen, dsign, e0, inexact, nd, nd0, rounding, scale, uflc
 #endif
 #endif /* NO_LONG_LONG */
 
+/* SPI: objects are read from text on several threads at once, and the
+   Bigint free list, the private memory pool and the cache of powers of 5
+   are shared. */
+#define MULTIPLE_THREADS
+#define ACQUIRE_DTOA_LOCK(n)	dg_strtod_lock(n)
+#define FREE_DTOA_LOCK(n)	dg_strtod_unlock(n)
+
 #ifndef MULTIPLE_THREADS
 #define ACQUIRE_DTOA_LOCK(n)	/*nothing*/
 #define FREE_DTOA_LOCK(n)	/*nothing*/

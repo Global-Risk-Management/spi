@@ -1175,7 +1175,6 @@ void writeFunctionStart(
     bool isSlow)
 {
     ostr << "{\n"
-         << "    static spi::FunctionCaller* func = 0;\n"
          << "    XLOPER12* xl_my_output = 0;\n"
          << "    spi::ExcelTimer xl_timer(" << service->name()
          << "_excel_service, \"" << funcName << "\");\n";
@@ -1190,8 +1189,9 @@ void writeFunctionStart(
 
     ostr << "    try\n"
          << "    {\n"
-         << "        if (!func)\n"
-         << "            func = get_function_caller(xl_timer.Name());\n"
+         << "        // a function-local static: initialised once, also when the first calls\n"
+         << "        // come from several threads at once (was a lazily set pointer)\n"
+         << "        static spi::FunctionCaller* const func = get_function_caller(xl_timer.Name());\n"
          << "\n";
 }
 

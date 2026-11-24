@@ -34,6 +34,7 @@
 #include "DeclSpec.h"
 #include "Namespace.hpp"
 
+#include <atomic>
 #include <stdexcept>
 
 #include <spi_boost/intrusive_ptr.hpp>
@@ -64,9 +65,11 @@ class SPI_UTIL_IMPORT RefCounter
 public:
     virtual ~RefCounter() {}
 
-    long getRefCount() const { return m_refCount; }
-    long incRefCount() const { return ++m_refCount; }
-    long decRefCount() const { return --m_refCount; }
+    // Atomic, as in spi/RefCounter.hpp: today only per-call objects (JSON,
+    // CSV, URL info) use this class, but nothing stops them being shared.
+    long getRefCount() const { return m_refCount.load(std::memory_order_relaxed); }
+    long incRefCount() const { return m_refCount.fetch_add(1, std::memory_order_relaxed) + 1; }
+    long decRefCount() const { return m_refCount.fetch_sub(1, std::memory_order_acq_rel) - 1; }
 
     friend void intrusive_ptr_add_ref(RefCounter *p)
     {
@@ -99,7 +102,7 @@ protected:
         pointer. */
     RefCounter() : m_refCount(0) {}
 
-    RefCounter(const RefCounter &src) { m_refCount = 0; }
+    RefCounter(const RefCounter &src) : m_refCount(0) {}
 
 private:
     // m_refCount is declared as mutable to allow const operations on
@@ -107,7 +110,7 @@ private:
     //
     // incrementing and decrementing the reference count are not really
     // considered to be significant changes of an instance of RefCounter
-    mutable long m_refCount;
+    mutable std::atomic<long> m_refCount;
 };
 
 /**

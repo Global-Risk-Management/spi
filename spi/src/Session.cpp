@@ -28,6 +28,7 @@
 #endif
 
 #ifndef NO_MUTEX
+#include <atomic>
 #include <mutex>
 #endif
 
@@ -39,7 +40,8 @@ SPI_BEGIN_NAMESPACE
 
 namespace {
 
-    static bool g_session_logging = false;
+    // written under global_session_lock, also read without it
+    static std::atomic<bool> g_session_logging{false};
 
     // the function which fetches the singleton Session must be locked
     // any function which amends the singleton Session must be locked

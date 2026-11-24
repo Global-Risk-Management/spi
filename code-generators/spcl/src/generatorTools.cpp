@@ -2128,8 +2128,8 @@ void writeObjectConstructorRecording(
         //
         // by enclosing in {...} we avoid clashes with other variables
         ostr << std::string(indent, ' ');
-        ostr << "{ static bool recorded = false; if (!recorded) {"
-            << " recorded = true; spi::AddRecord(\"CLASS:"
+        ostr << "{ static std::atomic<bool> recorded{false}; if (!recorded.exchange(true)) {"
+            << " spi::AddRecord(\"CLASS:"
             << dataType->nsService() << "." << dataType->name() << "\"); } }\n";
     }
 }

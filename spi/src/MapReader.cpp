@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include <limits>
+#include <mutex>
 
 #undef SPI_UTIL_CLOCK_EVENTS
 #include <spi_util/ClockUtil.hpp>
@@ -65,6 +66,23 @@ SPI_BEGIN_NAMESPACE
 
 #ifdef USE_DG_STRTOD
 #include "dg_strtod.h"
+
+namespace
+{
+    std::mutex g_dtoaLocks[2];
+}
+
+// dg_strtod takes lock 1 (cache of powers of 5) and, inside it, lock 0
+// (memory), never the other way round.
+extern "C" void dg_strtod_lock(int n)
+{
+    g_dtoaLocks[n].lock();
+}
+
+extern "C" void dg_strtod_unlock(int n)
+{
+    g_dtoaLocks[n].unlock();
+}
 #endif
 
 

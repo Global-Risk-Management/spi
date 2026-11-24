@@ -25,11 +25,25 @@
 
 #include <curl/curl.h>
 
+#include <shared_mutex>
+
 SPI_UTIL_NAMESPACE
 
 void InitializeCURL();
 void errorHandler(CURLcode status);
+// waits until no CurlUse is active on any thread
 void ShutdownCURL();
+
+// Held for as long as a thread uses CURL: initialises CURL if needed, and
+// keeps ShutdownCURL (curl_global_cleanup) from running meanwhile.
+class CurlUse
+{
+public:
+    CurlUse();
+
+private:
+    std::shared_lock<std::shared_mutex> m_lock;
+};
 
 SPI_UTIL_END_NAMESPACE
 

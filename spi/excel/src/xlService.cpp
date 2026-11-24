@@ -62,7 +62,7 @@ std::string PrefixUpper(const std::string& name, const char* sep)
     return StringJoin(sep, parts);
 }
 
-bool g_errorPopups = false;
+std::atomic<bool> g_errorPopups{false}; // read on calculation threads
 std::atomic<bool> g_timing{false};
 std::map<std::string, ExcelTimings> g_timings;
 // Guards g_timings, written by functions running on calculation threads.

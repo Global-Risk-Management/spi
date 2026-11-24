@@ -28,6 +28,8 @@
 #include <spi_util/UrlRead.hpp>
 #include <time.h>
 
+#include <mutex>
+
 SPI_BEGIN_NAMESPACE
 
 namespace {
@@ -85,7 +87,10 @@ private:
 
 };
 
+// URLs are read on several threads at once: g_urlCacheLock guards theCache
+// and the cache's contents. It is not held while a URL is being read.
 UrlCacheSP theCache;
+std::mutex g_urlCacheLock;
 
 } // end of anonymous namespace
 
@@ -93,12 +98,16 @@ std::string read_url(const std::string& url,
     int timeout,
     int cacheAge)
 {
-    if (theCache && cacheAge >= 0)
+    if (cacheAge >= 0)
     {
         time_t timeEntry;
         std::string dataEntry;
 
-        bool inCache = theCache->find(url, timeEntry, dataEntry);
+        bool inCache;
+        {
+            std::lock_guard<std::mutex> guard(g_urlCacheLock);
+            inCache = theCache && theCache->find(url, timeEntry, dataEntry);
+        }
         if (inCache)
         {
             if (cacheAge == 0)
@@ -118,9 +127,11 @@ std::string read_url(const std::string& url,
     std::string contents = spi_util::URLReadContents(url, true, timeout,
         post, headers, authenticate, compress);
 
-    if (contents.length() > 0 && theCache)
+    if (contents.length() > 0)
     {
-        theCache->add(url, contents);
+        std::lock_guard<std::mutex> guard(g_urlCacheLock);
+        if (theCache)
+            theCache->add(url, contents);
     }
 
     return contents;
@@ -128,17 +139,21 @@ std::string read_url(const std::string& url,
 
 void url_cache_clear_entry(const std::string& url)
 {
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
     if (theCache)
         theCache->clear_entry(url);
 }
 
 void url_cache_clear()
 {
-    theCache.reset();
+    UrlCacheSP cleared; // released after the lock
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
+    cleared.swap(theCache);
 }
 
 void url_cache_init()
 {
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
     if (!theCache)
     {
         theCache.reset(new UrlCache());
@@ -148,17 +163,21 @@ void url_cache_init()
 void url_cache_load(const char* filename)
 {
     url_cache_init();
-    theCache->from_file(filename);
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
+    if (theCache)
+        theCache->from_file(filename);
 }
 
 void url_cache_save(const char* filename)
 {
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
     if (theCache)
         theCache->to_file(filename);
 }
 
 size_t url_cache_size()
 {
+    std::lock_guard<std::mutex> guard(g_urlCacheLock);
     if (theCache)
         return theCache->size();
 
@@ -212,6 +231,7 @@ Value ObjectFromURL(
         case 0:
             timeout = 0;
             cacheAge = 0;
+            break; // was missing: fell through and read timeoutVector[0]
         case 1:
             timeout = timeoutVector[0];
             cacheAge = 0;

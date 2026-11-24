@@ -109,7 +109,8 @@ void ObjectPutMetaData(
     if (!context)
         context = InputContext::NoContext();
 
-    const MapSP& omd = obj->get_meta_data();
+    // a copy: the object's meta data is copy-on-write and may be shared
+    MapSP omd = obj->get_meta_data()->Copy();
 
     SPI_PRE_CONDITION(names.size() == values.size());
 

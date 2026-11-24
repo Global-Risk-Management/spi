@@ -835,14 +835,14 @@ void PythonModule::implementFunction(
     ostr << ")\n";
 
     ostr << "{\n"
-        << "    static spi::FunctionCaller* func = 0;\n"
         << "    spi::PythonTimer py_timer(get_python_service(), "
         << "\"" << makeNamespaceSep(module->ns, ".") << func->name << "\");\n";
 
     ostr << "    try\n"
          << "    {\n"
-         << "        if (!func)\n"
-         << "            func = get_function_caller(py_timer.Name());\n"
+         << "        // a function-local static: initialised once, also when the first calls\n"
+         << "        // come from several threads at once (was a lazily set pointer)\n"
+         << "        static spi::FunctionCaller* const func = get_function_caller(py_timer.Name());\n"
          << "\n";
 
     ostr << "        const spi::InputValues& iv = spi::pyGetInputValues(func";
@@ -1261,12 +1261,12 @@ void PythonModule::implementClass(
             ostr << ", PyObject* kwds"; // but these are ignored
         ostr << ")\n";
         ostr << "{\n"
-            << "    static spi::FunctionCaller* func = 0;\n"
             << "    spi::PythonTimer py_timer(get_python_service(), \"" << classname << "\");\n"
             << "    try\n"
             << "    {\n"
-            << "        if (!func)\n"
-            << "            func = get_function_caller(py_timer.Name());\n"
+            << "        // a function-local static: initialised once, also when the first calls\n"
+         << "        // come from several threads at once (was a lazily set pointer)\n"
+         << "        static spi::FunctionCaller* const func = get_function_caller(py_timer.Name());\n"
             << "\n"
             << "        self->obj = spi::pyInitConstObject(args";
 
@@ -1335,14 +1335,14 @@ void PythonModule::implementClass(
 
         ostr << ")\n"
              << "{\n"
-             << "    static spi::FunctionCaller* func = 0;\n"
              << "    spi::PythonTimer py_timer(get_python_service(), "
              << "\"" << makeNamespaceSep(module->ns, ".") << cls->name
              << "." << method->function->name << "\");\n"
              << "    try\n"
              << "    {\n"
-             << "        if (!func)\n"
-             << "            func = get_function_caller(py_timer.Name());\n"
+             << "        // a function-local static: initialised once, also when the first calls\n"
+         << "        // come from several threads at once (was a lazily set pointer)\n"
+         << "        static spi::FunctionCaller* const func = get_function_caller(py_timer.Name());\n"
              << "\n";
         ostr << "        const spi::InputValues& iv = spi::pyGetInputValues(func";
 

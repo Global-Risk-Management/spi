@@ -147,7 +147,7 @@ void replay_check_time_out()
 
 void replay_check_permission()
 {
-    static bool g_has_permission = false;
+    static std::atomic<bool> g_has_permission{false}; // read by every call
     if (g_has_permission)
         return; // permission granted not revoked in current session
     replay_check_time_out();

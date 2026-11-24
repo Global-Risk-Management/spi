@@ -127,9 +127,15 @@ private:
     typedef std::map <std::string, ReadCacheEntry> ReadCache;
     ReadCache m_readCache;
 
-    // Guards m_lastError, m_typeRegistry, m_readCache and the service list:
-    // functions can be called from several threads at once.
+    // Guards m_lastError, m_typeRegistry (and the services' own registries),
+    // m_readCache, the service list and the client list: functions can be
+    // called from several threads at once.
     mutable std::mutex m_lock;
+
+    // Guards m_logStream and m_logger: the log is written by every function
+    // call while logging is on. Recursive, since start_logging calls
+    // stop_logging. Taken before m_lock, never after it.
+    mutable std::recursive_mutex m_logLock;
 
     // not implemented - prevents compiler construction
     CommonRuntime(const CommonRuntime&);

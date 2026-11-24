@@ -91,9 +91,11 @@ void pyObjectToMap(PyObject* self, IObjectMap* objectMap, bool publicOnly)
     // for this routine to work we must not only provide to_dict method in the class
     // but also to have registered the Python class with SPI
 
-    ObjectTypeSP objectType = PythonService::FindRegisteredPythonClass(self->ob_type);
-
+    // the GIL first: this can be reached from a call that released it, and
+    // the registry of Python classes is changed under the GIL
     PyInterpreterLock lock;
+
+    ObjectTypeSP objectType = PythonService::FindRegisteredPythonClass(self->ob_type);
     PyObjectSP the_method = spi::pyoShare(PyObject_GetAttrString(self, "to_dict"));
     if (!the_method)
         spi::pyPythonExceptionHandler();

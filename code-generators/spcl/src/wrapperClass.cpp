@@ -979,10 +979,11 @@ void WrapperClass::implement(
 
         if (m_innerClass->m_isCached && !m_isVirtual)
         {
-            ostr << "    const spi::Object* obj = " << m_name << "_Helper::cache->Find("
+            // FindShared: the wrapper found may be being destroyed on another thread
+            ostr << "    spi::ObjectConstSP obj = " << m_name << "_Helper::cache->FindShared("
                  << innerPtr << ");\n"
                  << "    if (obj)\n"
-                 << "        return Coerce(spi::ObjectConstSP(obj));\n";
+                 << "        return Coerce(obj);\n";
         }
 
         if (isAbstract())

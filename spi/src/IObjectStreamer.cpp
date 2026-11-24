@@ -100,7 +100,8 @@ std::vector<std::string> IObjectStreamer::Formats(bool allowBinary)
     for (size_t i = 0; i < g_formats.size(); ++i)
     {
         const std::string& format = g_formats[i];
-        if (allowBinary || !(g_registry[format].isBinary))
+        // at, not []: [] may insert, and readers run on several threads
+        if (allowBinary || !(g_registry.at(format).isBinary))
             formats.push_back(format);
     }
     return formats;

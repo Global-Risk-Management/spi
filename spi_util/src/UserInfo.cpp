@@ -25,6 +25,8 @@
 
 #include <spi_boost/shared_ptr.hpp>
 
+#include <mutex>
+
 #ifdef _MSC_VER
 
 #include <windows.h>
@@ -116,16 +118,20 @@ std::vector<std::string> UserGroups(
     const char* in_serverName,
     const char* in_userName)
 {
+    // cache of the last result, shared by all threads
     static std::vector<std::string> lastResult;
     static std::string lastServerName;
     static std::string lastUserName;
+    static std::mutex lastResultLock;
 
     std::string serverName(in_serverName ? in_serverName : "");
     std::string userName = DefaultUserName(in_userName);
 
-    // TBD: thread safety for the cache of last result
-    if (serverName == lastServerName && userName == lastUserName)
-        return lastResult;
+    {
+        std::lock_guard<std::mutex> guard(lastResultLock);
+        if (serverName == lastServerName && userName == lastUserName)
+            return lastResult;
+    }
 
     std::wstring wServerName(serverName.begin(), serverName.end());
     std::wstring wUserName(userName.begin(), userName.end());
@@ -170,8 +176,8 @@ std::vector<std::string> UserGroups(
     if (error)
         SPI_UTIL_THROW_RUNTIME_ERROR(error);
 
-    // TBD: thread safety for the cache of last result
     // save results to prevent repeated NET access for the same user name
+    std::lock_guard<std::mutex> guard(lastResultLock);
     lastServerName = serverName;
     lastUserName = userName;
     lastResult = result;

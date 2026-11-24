@@ -1509,7 +1509,9 @@ namespace SPI
             /// further using array_element_type()
             public string type()
             {
-                if (spi_Variant_type(self, out string vt) != 0)
+                int rc1512 = spi_Variant_type(self, out string vt);
+                System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                if (rc1512 != 0)
                 {
                     throw spi.ErrorToException();
                 }
@@ -1533,7 +1535,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_array_element_type(self, out string vt) != 0)
+                    int rc1536 = spi_Variant_array_element_type(self, out string vt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1536 != 0)
                     {
                         throw spi.ErrorToException();
                     }
@@ -1552,12 +1556,16 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_array_num_dimensions(self, out int ND) != 0)
+                    int rc1555 = spi_Variant_array_num_dimensions(self, out int ND);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1555 != 0)
                     {
                         throw spi.ErrorToException();
                     }
                     int[] dimensions = new int[ND];
-                    if (spi_Variant_array_dimensions(self, ND, dimensions) != 0)
+                    int rc1560 = spi_Variant_array_dimensions(self, ND, dimensions);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1560 != 0)
                     {
                         throw spi.ErrorToException();
                     }
@@ -1569,7 +1577,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_DateTime(self, out double dt) != 0)
+                    int rc1572 = spi_Variant_DateTime(self, out double dt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1572 != 0)
                         throw spi.ErrorToException();
 
                     return DateTimeFromCDateTime(dt);
@@ -1580,7 +1590,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_String(self, out string str) != 0)
+                    int rc1583 = spi_Variant_String(self, out string str);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1583 != 0)
                         throw spi.ErrorToException();
 
                     return str;
@@ -1591,7 +1603,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Double(self, out double d) != 0)
+                    int rc1594 = spi_Variant_Double(self, out double d);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1594 != 0)
                         throw spi.ErrorToException();
 
                     return d;
@@ -1602,7 +1616,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Int(self, out int i) != 0)
+                    int rc1605 = spi_Variant_Int(self, out int i);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1605 != 0)
                         throw spi.ErrorToException();
 
                     return i;
@@ -1613,7 +1629,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Bool(self, out bool b) != 0)
+                    int rc1616 = spi_Variant_Bool(self, out bool b);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1616 != 0)
                         throw spi.ErrorToException();
 
                     return b;
@@ -1624,7 +1642,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Object(self, out IntPtr o) != 0)
+                    int rc1627 = spi_Variant_Object(self, out IntPtr o);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1627 != 0)
                         throw spi.ErrorToException();
 
                     return SpiObject.WrapNullable(o);
@@ -1635,7 +1655,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_DateTime_Vector(self, out IntPtr vec) != 0)
+                    int rc1638 = spi_Variant_DateTime_Vector(self, out IntPtr vec);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1638 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.DateTimeVectorToHandle(vec);
@@ -1647,7 +1669,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_String_Vector(self, out IntPtr vec) != 0)
+                    int rc1650 = spi_Variant_String_Vector(self, out IntPtr vec);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1650 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.StringVectorToHandle(vec);
@@ -1659,7 +1683,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Double_Vector(self, out IntPtr dt) != 0)
+                    int rc1662 = spi_Variant_Double_Vector(self, out IntPtr dt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1662 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.DoubleVectorToHandle(dt);
@@ -1671,7 +1697,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Int_Vector(self, out IntPtr dt) != 0)
+                    int rc1674 = spi_Variant_Int_Vector(self, out IntPtr dt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1674 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.IntVectorToHandle(dt);
@@ -1683,7 +1711,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Bool_Vector(self, out IntPtr dt) != 0)
+                    int rc1686 = spi_Variant_Bool_Vector(self, out IntPtr dt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1686 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.BoolVectorToHandle(dt);
@@ -1695,7 +1725,9 @@ namespace SPI
             {
                 get
                 {
-                    if (spi_Variant_Object_Vector(self, out IntPtr dt) != 0)
+                    int rc1698 = spi_Variant_Object_Vector(self, out IntPtr dt);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1698 != 0)
                         throw spi.ErrorToException();
 
                     using PointerHandle h = spi.SpiObjectVectorToHandle(dt);
@@ -1934,7 +1966,8 @@ namespace SPI
                 if (self == IntPtr.Zero)
                     throw new Exception("SpiObject.Wrap cannot wrap a null pointer");
 
-                if (spi_Object_get_class_name(self, out string className) != 0)
+                int rc1937 = spi_Object_get_class_name(self, out string className);
+                if (rc1937 != 0)
                     throw spi.ErrorToException();
 
                 try
@@ -1957,7 +1990,9 @@ namespace SPI
                     if (self == IntPtr.Zero)
                         throw new Exception("Cannot return object_id for a null pointer");
 
-                    if (spi_Object_get_object_id(self, out string objectId) != 0)
+                    int rc1960 = spi_Object_get_object_id(self, out string objectId);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1960 != 0)
                         throw spi.ErrorToException();
 
                     return objectId;
@@ -1971,7 +2006,9 @@ namespace SPI
                     if (self == IntPtr.Zero)
                         return null;
 
-                    if (spi_Object_get_class_name(self, out string typename) != 0)
+                    int rc1974 = spi_Object_get_class_name(self, out string typename);
+                    System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                    if (rc1974 != 0)
                         throw spi.ErrorToException();
 
                     return typename;
@@ -1990,7 +2027,9 @@ namespace SPI
             /// <returns></returns>
             public System.String to_string(System.String format = "", System.String options = "")
             {
-                if (spi_Object_to_string(self, format, options, out string str) != 0)
+                int rc1993 = spi_Object_to_string(self, format, options, out string str);
+                System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                if (rc1993 != 0)
                 {
                     throw ErrorToException();
                 }
@@ -2028,7 +2067,9 @@ namespace SPI
             public System.String to_file(System.String filename,
                 System.String format = "", System.String options = "")
             {
-                if (spi_Object_to_file(self, filename, format, options) != 0)
+                int rc2031 = spi_Object_to_file(self, filename, format, options);
+                System.GC.KeepAlive(this); // the finaliser must not release self during the call
+                if (rc2031 != 0)
                 {
                     throw ErrorToException();
                 }
@@ -2061,6 +2102,7 @@ namespace SPI
             public SpiVariant get_value(System.String name)
             {
                 IntPtr value = spi_Object_get_value(self, name);
+                System.GC.KeepAlive(this);
                 if (value == IntPtr.Zero)
                     throw ErrorToException();
 
