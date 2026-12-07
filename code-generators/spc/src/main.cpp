@@ -224,7 +224,7 @@ int main(int argc, char* argv[])
 
         infilename  = commandLine.args[0];
         outfilename = commandLine.args[1];
-        dirname     = commandLine.args[2];
+        dirname     = spi_util::path::posix(commandLine.args[2]);
     }
     catch (std::exception& e)
     {

@@ -199,7 +199,7 @@ int main(int argc, char* argv[])
             else if (opt == "-t")
             {
                 types = true;
-                tdirname = val;
+                tdirname = spi_util::path::posix(val);
             }
             else if (opt == "-v")
             {
@@ -316,7 +316,7 @@ int main(int argc, char* argv[])
             infilename   = commandLine.args[0];
             outfilename  = commandLine.args[1];
             outfilename2 = commandLine.args[2];
-            dirname      = commandLine.args[3];
+            dirname      = spi_util::path::posix(commandLine.args[3]);
         }
     }
     catch (std::exception& e)

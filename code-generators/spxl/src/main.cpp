@@ -319,7 +319,7 @@ int main(int argc, char* argv[])
 
         infilename  = commandLine.args[0];
         outfilename = commandLine.args[1];
-        outdir      = commandLine.args[2];
+        outdir      = spi_util::path::posix(commandLine.args[2]);
         indirvba    = commandLine.args[3];
     }
     catch (std::exception& e)
