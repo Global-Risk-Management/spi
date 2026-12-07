@@ -41,12 +41,25 @@ bool ExcelInputContext::allOptional = false;
 
 BEGIN_ANONYMOUS_NAMESPACE
 
+// In the 1900 date system Excel counts the non-existent 29 February 1900 as
+// serial 60, so serials 1 to 59 (1 January to 28 February 1900) are one day
+// later than DATE_OFFSET implies. Returns the number of days to add to the
+// serial (0 or 1); the fictitious date itself is rejected.
+int xl1900Correction(double in)
+{
+    if (ExcelInputContext::DATE_OFFSET != 109205 || in >= 61)
+        return 0;
+    if (in >= 60)
+        throw RuntimeError("Excel date 29 February 1900 does not exist");
+    return 1;
+}
+
 Date xlDoubleToDate(double in)
 {
     int dt;
     if (in > 0)
     {
-        dt = (int)in + ExcelInputContext::DATE_OFFSET;
+        dt = (int)in + xl1900Correction(in) + ExcelInputContext::DATE_OFFSET;
     }
     else
     {
@@ -62,7 +75,7 @@ DateTime xlDoubleToDateTime(double in)
         if (in < 1)
             return DateTime(in);
 
-        return DateTime(in + ExcelInputContext::DATE_OFFSET);
+        return DateTime(in + xl1900Correction(in) + ExcelInputContext::DATE_OFFSET);
     }
 
     return DateTime(Date(0),0);

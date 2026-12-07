@@ -411,6 +411,11 @@ XLOPER12* xloper12SetArray(XLOPER12* xloper, int numRows, int numCols, bool expa
 ** Convert from double to Date
 ***************************************************************************
 */
+/*
+** In the 1900 date system (offset 109205) Excel counts the non-existent
+** 29 February 1900 as serial 60, so serials 1 to 59 (1 January to
+** 28 February 1900) are one day later than the offset implies.
+*/
 spi::Date xlDoubleToDate(double in)
 {
     int dt;
@@ -418,6 +423,12 @@ spi::Date xlDoubleToDate(double in)
     {
         int offset = xlGetDateOffset();
         dt = (int)in + offset;
+        if (offset == 109205 && in < 61)
+        {
+            if (in >= 60)
+                throw spi::RuntimeError("Excel date 29 February 1900 does not exist");
+            dt += 1;
+        }
     }
     else
     {
@@ -435,6 +446,13 @@ double xlDateToDouble(spi::Date in)
 {
     int offset = xlGetDateOffset();
     double out = (int)in - offset;
+
+    if (offset == 109205 && out < 61.0)
+    {
+        // 1 January to 28 February 1900 are serials 1 to 59 (see
+        // xlDoubleToDate); earlier dates cannot be shown
+        out = out >= 2.0 ? out - 1.0 : 0.0;
+    }
 
     if (out < 0.0)
         out = 0.0;
